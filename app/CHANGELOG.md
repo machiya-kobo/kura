@@ -4,6 +4,13 @@ Kura follows [Semantic Versioning](https://semver.org). Before 1.0, a new featur
 changed API field bumps the minor number; a fix or a wording change bumps the patch. `/api/status` and Settings → About
 show the running version.
 
+## 0.17.0
+
+- **Hister is now Nogon, the last step** (owner, 2026-11-19; the rename's stage 3). Kura reads only the Nogon names: `KURA_NOGON_URL`, `KURA_NOGON_TOKEN_FILE`, `KURA_NOGON_USERS` and `KURA_AUTH=nogon`. An old `KURA_HISTER_*` name set on its own, or `KURA_AUTH=hister`, stops Kura at start with a message naming the new one; an old name beside its new one is ignored and said once.
+- The push sends `Origin: nogon://` (Nogon v0.22 and later). A push failure now reads "nogon unreachable"; rows stored as "hister unreachable" are still sent again. The `hister_docs` table keeps its name.
+- Settings and the docs say Nogon; a browser signed in with its Nogon cookie still shows its account and Sign Out in Settings.
+- Takes vaultkit 0.41.0 (from 0.40.0): `nogonauth`, the room id `nogon` (a saved `hister` still reads as `nogon`).
+
 ## 0.16.1
 
 - vaultkit 0.38.0 → 0.40.0: an extra room in the Rooms menu can say what it is (`MACHIYA_EXTRA_ROOMS`' sixth field; Techō shows "agents", owner 2026-11-20).
