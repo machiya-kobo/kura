@@ -77,7 +77,7 @@ class Hister:
         headers = {"Accept": "application/json", "Content-Type": "application/json"}
         headers.update(histerauth.hister_headers(self.token_file))     # Origin, and X-Access-Token (re-read when it changes)
         if self.token_file and "X-Access-Token" not in headers:         # set but empty or unreadable: fail closed
-            self.error = "hister unreachable: no usable token in KURA_HISTER_TOKEN_FILE"      # "unreachable": retried
+            self.error = "hister unreachable: no usable token in KURA_NOGON_TOKEN_FILE"      # "unreachable": retried
             self.retry = True
             return 0, None
         req = urllib.request.Request(self.api + path, data=data, method=method, headers=headers)
@@ -180,7 +180,7 @@ class Push:
         """Push `notes` (the notes Kura shows) of the default vault or a shared one, delete what's gone. Returns the
         summary."""
         if getattr(vault, "private", False):      # private vaults never reach Hister (docs/contracts/kura-api.md, rule 2)
-            raise ValueError("refusing to push the private vault %r to Hister" % getattr(vault, "name", ""))
+            raise ValueError("refusing to push the private vault %r to Nogon" % getattr(vault, "name", ""))
         key = scope(vault)
         known = {k[len(key):]: v for k, v in self.rows().items() if in_scope(k, key)}
         current = {n.rel: n for n in notes}
@@ -217,7 +217,7 @@ class Push:
                      "failed": failed, "head": head, "complete": complete}
         if pushed or deleted or failed or not complete:
             print("kura push: %d pushed, %d deleted, %d refused%s" % (
-                pushed, deleted, failed, "" if complete else " (Hister didn't take them; will retry)"), flush=True)
+                pushed, deleted, failed, "" if complete else " (Nogon didn't take them; will retry)"), flush=True)
         return self.last
 
     def withdraw(self, shared):

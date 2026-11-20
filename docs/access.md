@@ -39,7 +39,7 @@ identity file.
 - Kura asks Machiya's sign-in helper ([hister-login](https://github.com/machiya-kobo/machiya/blob/main/docs/services/hister-login.md)) whether you're signed in to Hister. One sign-in covers Hister and
   every app, and signing out anywhere ends it.
 - Signed out, a page goes to the helper's sign-in and an API call gets `401 {"error": "sign in", "signin": …}`.
-- A Hister account that isn't in `KURA_HISTER_USERS` gets 403.
+- A Hister account that isn't in `KURA_NOGON_USERS` gets 403.
 - With the helper or Hister unreachable, every page and call is a 503 (`KURA_AUTH_FALLBACK=none`, the default). With
   `KURA_AUTH_FALLBACK=tailscale`, a Tailscale login listed in `KURA_USERS` gets in instead, with a banner saying sign-in is
   unavailable. That works only while nobody answers: a signed-out visitor still goes to the sign-in, and a login that

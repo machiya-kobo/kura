@@ -1888,6 +1888,22 @@ class HisterModeTest(unittest.TestCase):
             kura.auth_mode("hister", "/etc/identity.toml")                                # not combined with the file yet
         self.assertEqual(kura.auth_mode("hister", ""), "hister")
 
+    def test_nogon_names(self):
+        """0.16.0, the rename's stage 1: KURA_AUTH=nogon and the KURA_NOGON_* settings, the old names still read."""
+        self.assertEqual(kura.auth_mode(" Nogon ", ""), "hister")
+        with self.assertRaises(SystemExit):
+            kura.auth_mode("nogon", "/etc/identity.toml")
+        env = {"KURA_AUTH": "nogon", "KURA_AUTH_URL": "http://helper:8081", "KURA_AUTH_SIGNIN_URL": self.SIGNIN,
+               "KURA_NOGON_USERS": "owner", "KURA_PUBLIC_URL": "https://kura.test"}
+        old = kura.AUTH
+        self.addCleanup(setattr, kura, "AUTH", old)
+        kura.AUTH = "hister"
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(sorted(kura.hister_auth(env, "0.0.0.0", True).users), ["owner"])
+            self.assertEqual(kura.names.setting("KURA_NOGON_URL", {"KURA_HISTER_URL": "http://h:1"}), "http://h:1")
+        self.assertEqual(kura.names.setting("KURA_NOGON_URL", {"KURA_HISTER_URL": "http://h:1", "KURA_NOGON_URL": ""}), "")
+        self.assertEqual(kura.names.setting("KURA_NOGON_TOKEN_FILE", {"KURA_NOGON_TOKEN_FILE": "/t"}), "/t")
+
 
 class HisterFallbackTest(HisterModeTest):
     """KURA_AUTH=hister with KURA_AUTH_FALLBACK=tailscale: only when nobody answers (the helper or Hister is down), a
@@ -2433,7 +2449,7 @@ class PushTest(unittest.TestCase):
             self.assertEqual(FakeHister.calls, [], content)                      # fail closed: nothing goes out
             self.assertFalse(r["complete"], content)                             # and the next sync tries again
             self.assertTrue(p.pending, content)
-            self.assertIn("KURA_HISTER_TOKEN_FILE", p.status()["error"])
+            self.assertIn("KURA_NOGON_TOKEN_FILE", p.status()["error"])
 
     def test_the_token_does_not_follow_a_redirect(self):
         tf = os.path.join(TMP, "hister-token")

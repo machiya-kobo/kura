@@ -26,7 +26,7 @@ Agentically coded with [Claude Code](https://docs.anthropic.com/en/docs/claude-c
 - **Search everything.** SQLite FTS5: `"phrases"`, `-exclusions`, `prefix*`, `title:`, `tag:`, `folder:` and `vault:`, ranked by bm25 with titles first.
 - **Read offline.** Install it as a PWA. The 200 notes you read last stay on the device for when you're off The Internet, and notes with `offline: true` stay for good. Nothing under `Archive/` is ever kept.
 - **Keep work notes apart.** `KURA_VAULTS` adds more vaults (say `work` or `team`) at `/v/<name>/`, with a switch in the header. A vault is **private** unless marked `+shared`: never pushed to Hister, stored on a device or put in a feed ([the rules](docs/settings.md), [the API](https://github.com/machiya-kobo/machiya/blob/main/docs/contracts/kura-api.md#vaults)).
-- **Feed the other apps.** Every note link in Machiya lands here. Shiori, the search app, reads your notes from the [JSON API](https://github.com/machiya-kobo/machiya/blob/main/docs/contracts/kura-api.md), with an RSS feed at `/feed.xml`. With `KURA_HISTER_URL`, every note goes into Hister too.
+- **Feed the other apps.** Every note link in Machiya lands here. Shiori, the search app, reads your notes from the [JSON API](https://github.com/machiya-kobo/machiya/blob/main/docs/contracts/kura-api.md), with an RSS feed at `/feed.xml`. With `KURA_NOGON_URL`, every note goes into Hister too.
 
 ## Quickstart
 

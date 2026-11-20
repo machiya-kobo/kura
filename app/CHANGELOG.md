@@ -4,6 +4,11 @@ Kura follows [Semantic Versioning](https://semver.org). Before 1.0, a new featur
 changed API field bumps the minor number; a fix or a wording change bumps the patch. `/api/status` and Settings → About
 show the running version.
 
+## 0.16.0
+
+- **Hister is now Nogon** (owner, 2026-11-19; the rename's stage 1). Kura reads `KURA_NOGON_URL`, `KURA_NOGON_TOKEN_FILE` and `KURA_NOGON_USERS` first, and the old `KURA_HISTER_*` names still work until the rename's last stage, each logged once. A `KURA_NOGON_*` setting that is set wins, even when empty. `KURA_AUTH=nogon` is the same as `hister`, and so is `nogon=` in `MACHIYA_ROOMS`. The Rooms menu and the messages say Nogon. Nothing Kura stores changes.
+- Takes vaultkit 0.38.0 (from 0.35.3), and the Python base is re-pinned to today's digest.
+
 ## 0.15.2
 
 - On a phone in the Day theme, Kura's icon in the tab bar keeps its rounded corners instead of showing as a square tile. Takes vaultkit 0.35.3.

@@ -34,7 +34,7 @@ Kura can serve several vaults. The first is the default (personal); the others l
 
 - Never send a `vault` parameter, and don't put `vault:` in a query. Without it, Kura answers with the default vault only, and a `vault:` term can't widen that.
 - Drop any note whose `vault` isn't the default, or whose `url` path starts with `/v/` (after normalising slashes and percent-encoding), even though Kura shouldn't send one, unless `/api/vaults` says that vault is `private: false`. When you can't tell, drop it.
-- Never put a private vault's note in a prompt, a summary, Hister, a feed or a cache.
+- Never put a private vault's note in a prompt, a summary, Nogon, a feed or a cache.
 - Don't look a note up by a `/v/…` URL.
 
 ## Access

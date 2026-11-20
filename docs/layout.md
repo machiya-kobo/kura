@@ -4,7 +4,7 @@
 
 - Kura keeps its own clone of the vault repository (https, ssh or file) and fetches it every `KURA_POLL` seconds.
 - It rebuilds its in-memory search index whenever the commit changes. A few hundred notes take under a second.
-- With `KURA_HISTER_URL` it pushes every note into Hister (label `vault`, each under its Kura URL) and remembers what it
+- With `KURA_NOGON_URL` it pushes every note into Hister (label `vault`, each under its Kura URL) and remembers what it
   sent in `KURA_DB`.
 - That and your preferences (theme and text size, in `prefs.sqlite3` next to it) are its only state. Lose `/data` and
   Kura clones again, re-sends every note once and forgets the preferences.

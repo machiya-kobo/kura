@@ -232,8 +232,8 @@ its compose files and `.env.example`. What changes for Kura:
   checkout at `/vault` (`KURA_REPO_DIR=/vault`, no `KURA_REPO_URL`). `VAULT_SUBDIR` (`KURA_REPO_SUBDIR`) names the notes
   folder.
 - **The other apps:** `MACHIYA_ROOMS` (the Rooms switcher in the header), `KURA_NIWA_URL` and `KURA_KONBINI_URL`
-  ("View in [Niwa](https://github.com/machiya-kobo/niwa)" and "View Card in [Konbini](https://github.com/machiya-kobo/konbini)"), and `KURA_HISTER_URL` (push every note into Hister; once Hister has
-  sign-in on, also `KURA_HISTER_TOKEN_FILE`, the owner's Hister token, which the reference compose doesn't pass yet).
+  ("View in [Niwa](https://github.com/machiya-kobo/niwa)" and "View Card in [Konbini](https://github.com/machiya-kobo/konbini)"), and `KURA_NOGON_URL` (push every note into Hister; once Hister has
+  sign-in on, also `KURA_NOGON_TOKEN_FILE`, the owner's Hister token, which the reference compose doesn't pass yet).
 - **Who may read it:** the stack's compose sets `KURA_AUTH=open`, safe only because every published port binds
   `127.0.0.1`. [Who can use it](access.md) says how to let others in.
 - **One look across apps:** with the apps on hostnames of one domain, `MACHIYA_COOKIE_DOMAIN` shares the theme and

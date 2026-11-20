@@ -36,12 +36,13 @@ import search  # noqa: E402
 import shell  # noqa: E402
 from vaultkit import changelog  # noqa: E402
 from vaultkit import histerauth  # noqa: E402
+from vaultkit import names  # noqa: E402
 from vaultkit import websafe  # noqa: E402
 from vaultkit import identity  # noqa: E402
 from vaultkit import signin  # noqa: E402
 from vaultkit import verify as vk_verify  # noqa: E402
 
-VERSION = "0.15.2"
+VERSION = "0.16.0"
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 CHANGELOG = os.path.join(APP_DIR, "CHANGELOG.md")      # GET /api/changelog; inside app/, so the image's COPY carries it
 PORT = int(os.environ.get("KURA_PORT", "8080"))
@@ -60,7 +61,7 @@ def auth_mode(value, identity_file=""):
     "open" (no identity check, for localhost or a trusted LAN), with an identity file "header" (a trusted proxy's
     login header, KURA_AUTH_HEADER), or without one "hister" (Hister's users are the sign-in, through the hister-login
     helper: vaultkit.histerauth). Anything else refuses to start rather than guess."""
-    value = (value or "tailscale").strip().lower()
+    value = names.auth_mode(value) or "tailscale"        # 0.16.0: nogon is the same as hister (the rename's stage 1)
     if value == "hister" and identity_file:
         raise SystemExit("kura: KURA_AUTH=hister doesn't combine with MACHIYA_IDENTITY_FILE yet: unset one of them")
     allowed = ("tailscale", "open", "header") if identity_file else ("tailscale", "open", "hister")
@@ -196,8 +197,8 @@ def host_allowed(value, allowed=None):
         return host in (ALLOWED_HOSTS if allowed is None else allowed)
 api.PUBLIC_URL = PUBLIC_URL
 api.SHIORI_LINKS = os.environ.get("KURA_SHIORI_LINKS", "").strip().lower() in ("1", "true", "yes", "on")
-HISTER_URL = os.environ.get("KURA_HISTER_URL", "").rstrip("/")         # set: push every note into Hister
-HISTER_TOKEN_FILE = os.environ.get("KURA_HISTER_TOKEN_FILE", "")       # the owner's Hister token (X-Access-Token); unset: none
+HISTER_URL = (names.setting("KURA_NOGON_URL") or "").rstrip("/")       # set: push every note into Nogon (KURA_HISTER_URL until stage 3)
+HISTER_TOKEN_FILE = names.setting("KURA_NOGON_TOKEN_FILE") or ""      # the owner's Nogon token (X-Access-Token); unset: none
 DB = os.environ.get("KURA_DB", "/data/kura.sqlite3")
 # Per-user preferences (/api/prefs): their own file next to KURA_DB, so clearing what was pushed
 # into Hister never clears anyone's preferences. Made on first use.
@@ -1083,7 +1084,7 @@ def main():
         VERSION, vaultkit_version(), repo,
         ", ".join("%s%s" % (x.name, " (default)" if x.default else "") for x in state.sites), POLL,
         "from %s" % IDENTITY.path if IDENTITY is not None else
-        ("Hister sign-in (%s), fallback %s%s" % (", ".join(sorted(HISTER.users)), HISTER.fallback,
+        ("Nogon sign-in (%s), fallback %s%s" % (", ".join(sorted(HISTER.users)), HISTER.fallback,
                                                  " (%s)" % ",".join(sorted(HISTER.fallback_users))
                                                  if HISTER.fallback == "tailscale" else "")) if HISTER is not None else
         "anyone (KURA_AUTH=open)" if AUTH == "open" else ",".join(sorted(USERS)) or "NOBODY (set KURA_USERS)",
