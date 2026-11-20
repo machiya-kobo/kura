@@ -3,7 +3,7 @@
 
 Standalone: Kura keeps its own clone of the vault (vaultkit.Mirror, https/ssh/file, polled every KURA_POLL seconds),
 its own index (vaultkit.Vault + search.Index, rebuilt when the commit changes), and a small SQLite file (KURA_DB) with
-what it pushed into Hister (push.py, when KURA_HISTER_URL is set). Niwa, Konbini and Hister are optional URLs.
+what it pushed into Nogon (push.py, when KURA_NOGON_URL is set). Niwa, Konbini and Nogon are optional URLs.
 Every request needs a Tailscale-User-Login in KURA_USERS (`*` = anyone), except /api/status, which the monitoring
 probes read; KURA_AUTH=open drops that check for localhost or a trusted LAN. Native installs (docs/install/bsd.md in
 machiya) put the settings in a file: KURA_ENV_FILE or --env-file PATH, read before anything else.
@@ -35,7 +35,7 @@ import push  # noqa: E402
 import search  # noqa: E402
 import shell  # noqa: E402
 from vaultkit import changelog  # noqa: E402
-from vaultkit import histerauth  # noqa: E402
+from vaultkit import nogonauth  # noqa: E402
 from vaultkit import names  # noqa: E402
 from vaultkit import websafe  # noqa: E402
 from vaultkit import identity  # noqa: E402
@@ -59,12 +59,16 @@ USERS = set(filter(None, (u.strip() for u in os.environ.get("KURA_USERS", "").sp
 def auth_mode(value, identity_file=""):
     """KURA_AUTH: "tailscale" (the default: Tailscale-User-Login must be in KURA_USERS, or in the identity file),
     "open" (no identity check, for localhost or a trusted LAN), with an identity file "header" (a trusted proxy's
-    login header, KURA_AUTH_HEADER), or without one "hister" (Hister's users are the sign-in, through the hister-login
-    helper: vaultkit.histerauth). Anything else refuses to start rather than guess."""
-    value = names.auth_mode(value) or "tailscale"        # 0.16.0: nogon is the same as hister (the rename's stage 1)
-    if value == "hister" and identity_file:
-        raise SystemExit("kura: KURA_AUTH=hister doesn't combine with MACHIYA_IDENTITY_FILE yet: unset one of them")
-    allowed = ("tailscale", "open", "header") if identity_file else ("tailscale", "open", "hister")
+    login header, KURA_AUTH_HEADER), or without one "nogon" (Nogon's users are the sign-in, through the nogon-login
+    helper: vaultkit.nogonauth). Anything else refuses to start rather than guess, and so does the old name
+    KURA_AUTH=hister (names.auth_mode, naming the new one)."""
+    try:
+        value = names.auth_mode(value, "KURA_AUTH") or "tailscale"     # 0.17.0: hister is an old name and stops Kura
+    except names.OldName as err:
+        raise SystemExit("kura: %s" % err)
+    if value == "nogon" and identity_file:
+        raise SystemExit("kura: KURA_AUTH=nogon doesn't combine with MACHIYA_IDENTITY_FILE yet: unset one of them")
+    allowed = ("tailscale", "open", "header") if identity_file else ("tailscale", "open", "nogon")
     if value not in allowed:
         raise SystemExit("kura: KURA_AUTH must be %s, not %r" % (" or ".join(allowed), value))
     return value
@@ -145,13 +149,13 @@ except identity.IdentityError as err:
     raise SystemExit("kura: identity: %s" % err)
 
 
-def hister_auth(env, bind, secure):
-    """KURA_AUTH=hister: the sign-in helper's check (vaultkit.histerauth), else None. KURA_AUTH_FALLBACK is "none" (the
-    default: with the helper or Hister unavailable every page and call is a 503, no grace period) or "tailscale" (then
+def nogon_auth(env, bind, secure):
+    """KURA_AUTH=nogon: the sign-in helper's check (vaultkit.nogonauth), else None. KURA_AUTH_FALLBACK is "none" (the
+    default: with the helper or Nogon unavailable every page and call is a 503, no grace period) or "tailscale" (then
     a Tailscale-User-Login listed in KURA_USERS is admitted as the owner, with a banner, and only while nobody
     answers: a signed-out visitor still goes to the sign-in); on a non-loopback bind it needs KURA_TRUSTED_PROXIES.
-    KURA_PUBLIC_URL, KURA_AUTH_URL, KURA_AUTH_SIGNIN_URL and KURA_HISTER_USERS are required (histerauth.load_for refuses to start without them)."""
-    if AUTH != "hister":
+    KURA_PUBLIC_URL, KURA_AUTH_URL, KURA_AUTH_SIGNIN_URL and KURA_NOGON_USERS are required (nogonauth.load_for refuses to start without them)."""
+    if AUTH != "nogon":
         return None
     env = proxied(env)
     env["KURA_AUTH_FALLBACK"] = (env.get("KURA_AUTH_FALLBACK") or "none").strip().lower()
@@ -160,13 +164,13 @@ def hister_auth(env, bind, secure):
     if env["KURA_AUTH_FALLBACK"] == "tailscale":
         need_trusted_proxies("KURA_AUTH_FALLBACK=tailscale", bind, trusted_proxies(env.get("KURA_TRUSTED_PROXIES")))
     try:
-        return histerauth.load_for("kura", env, bind=bind, secure=secure)
+        return nogonauth.load_for("kura", env, bind=bind, secure=secure)
     except identity.IdentityError as err:
-        raise SystemExit("kura: hister sign-in: %s" % err)
+        raise SystemExit("kura: nogon sign-in: %s" % err)
 
 
-HISTER = hister_auth(os.environ, BIND, not PUBLIC_URL.startswith("http://"))
-shell.SIGNIN = HISTER is not None       # pages carry the machiya-signin meta (a Sign Out row, a 401 goes to sign-in)
+NOGON = nogon_auth(os.environ, BIND, not PUBLIC_URL.startswith("http://"))
+shell.SIGNIN = NOGON is not None       # pages carry the machiya-signin meta (a Sign Out row, a 401 goes to sign-in)
 
 
 def host_name(value):
@@ -197,11 +201,22 @@ def host_allowed(value, allowed=None):
         return host in (ALLOWED_HOSTS if allowed is None else allowed)
 api.PUBLIC_URL = PUBLIC_URL
 api.SHIORI_LINKS = os.environ.get("KURA_SHIORI_LINKS", "").strip().lower() in ("1", "true", "yes", "on")
-HISTER_URL = (names.setting("KURA_NOGON_URL") or "").rstrip("/")       # set: push every note into Nogon (KURA_HISTER_URL until stage 3)
-HISTER_TOKEN_FILE = names.setting("KURA_NOGON_TOKEN_FILE") or ""      # the owner's Nogon token (X-Access-Token); unset: none
+
+
+def nogon_setting(name):
+    """A KURA_NOGON_* setting (names.setting). Its old KURA_HISTER_* name set on its own stops Kura, naming the new
+    one (0.17.0, the rename's stage 3: the old names are no longer read)."""
+    try:
+        return names.setting(name)
+    except names.OldName as err:
+        raise SystemExit("kura: %s" % err)
+
+
+NOGON_URL = (nogon_setting("KURA_NOGON_URL") or "").rstrip("/")       # set: push every note into Nogon
+NOGON_TOKEN_FILE = nogon_setting("KURA_NOGON_TOKEN_FILE") or ""      # the owner's Nogon token (X-Access-Token); unset: none
 DB = os.environ.get("KURA_DB", "/data/kura.sqlite3")
 # Per-user preferences (/api/prefs): their own file next to KURA_DB, so clearing what was pushed
-# into Hister never clears anyone's preferences. Made on first use.
+# into Nogon never clears anyone's preferences. Made on first use.
 PREFS_DB = os.path.join(os.path.dirname(os.path.abspath(DB)), "prefs.sqlite3")
 # The origins a same-origin check accepts for sign-in, sign-out and a prefs PUT made with a cookie: KURA_PUBLIC_URL.
 # Without it the request's own Host counts, over https only; over plain http sign-in then always refuses (signin.py).
@@ -290,7 +305,7 @@ def safe_url(url):
 
 
 class State:
-    """The vaults (sites.py: the default first), their checkouts, the one search index and the Hister push, refreshed
+    """The vaults (sites.py: the default first), their checkouts, the one search index and the Nogon push, refreshed
     by the sync thread."""
 
     def __init__(self):
@@ -299,9 +314,9 @@ class State:
         self.by_name = {x.name: x for x in self.sites}
         self.index = search.Index()
         self.loop_error = None
-        # The push needs a stable public base for its URLs (Hister documents key on them), so it needs PUBLIC_URL.
-        # It sends the default vault and the shared ones: private vaults never reach Hister (push.py refuses them).
-        self.push = push.Push(HISTER_URL, DB, self.default.subdir, PUBLIC_URL, HISTER_TOKEN_FILE) if HISTER_URL and PUBLIC_URL else None
+        # The push needs a stable public base for its URLs (Nogon documents key on them), so it needs PUBLIC_URL.
+        # It sends the default vault and the shared ones: private vaults never reach Nogon (push.py refuses them).
+        self.push = push.Push(NOGON_URL, DB, self.default.subdir, PUBLIC_URL, NOGON_TOKEN_FILE) if NOGON_URL and PUBLIC_URL else None
 
     @property
     def vault(self):
@@ -437,7 +452,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def actor(self):
         """Who is asking, for the log. Open mode: always "local", since nothing vouches for the header there."""
-        if HISTER is not None:
+        if NOGON is not None:
             res = getattr(self, "_hres", None)          # only when the gate already asked: a log line never calls the helper
             return (res.actor if res is not None else "") or "-"
         headers = getattr(self, "headers", None)
@@ -456,22 +471,22 @@ class Handler(BaseHTTPRequestHandler):
             self._who = IDENTITY.resolve(self.headers, self.client_address[0] if self.client_address else "")
         return self._who
 
-    def hister(self):
-        """The Hister sign-in's answer for this request (histerauth.Result), worked out once."""
+    def nogon(self):
+        """The Nogon sign-in's answer for this request (nogonauth.Result), worked out once."""
         if getattr(self, "_hres", None) is None:
-            self._hres = HISTER.resolve(self.headers, is_page=self.hister_page(), path=self.path,
+            self._hres = NOGON.resolve(self.headers, is_page=self.nogon_page(), path=self.path,
                                         client=self.client_address[0] if self.client_address else "")
         return self._hres
 
-    def hister_page(self):
+    def nogon_page(self):
         """A page a browser opens, which a signed-out answer redirects to the sign-in. A request that names its
         credential itself (X-Access-Token or Authorization: a browser never adds either) is a client: a wrong one is a
         401, never a redirect, for pages too."""
         return self.is_page() and not (self.headers.get("X-Access-Token") or self.headers.get("Authorization"))
 
     def allowed(self):
-        if HISTER is not None:
-            return bool(self.hister())
+        if NOGON is not None:
+            return bool(self.nogon())
         if IDENTITY is not None:
             who = self.who()
             return bool(who) and who.principal.can("kura", "read")
@@ -482,10 +497,10 @@ class Handler(BaseHTTPRequestHandler):
     def owner(self):
         """The full /api/status (repo URL, folder, error texts): the owner only. Without an identity file, everyone the
         gate admits is the owner, as before."""
-        if HISTER is not None:      # a probe sends no credential: no need to ask the helper about nobody
+        if NOGON is not None:      # a probe sends no credential: no need to ask the helper about nobody
             if not any(self.headers.get(h) for h in ("Authorization", "X-Access-Token", "Cookie")):
                 return False
-            return bool(self.hister())
+            return bool(self.nogon())
         if IDENTITY is not None:
             who = self.who()
             return bool(who) and who.principal.owner
@@ -494,8 +509,8 @@ class Handler(BaseHTTPRequestHandler):
     def principal(self):
         """Whose preferences these are: the identity file's principal, else (after the old gate) identity.ambient's
         one owner for Tailscale or open mode; None for nobody."""
-        if HISTER is not None:
-            return self.hister().principal
+        if NOGON is not None:
+            return self.nogon().principal
         if IDENTITY is not None:
             who = self.who()
             return who.principal if who else None
@@ -514,8 +529,8 @@ class Handler(BaseHTTPRequestHandler):
                 or (x.shared and "shared" in scope)]
 
     def refuse(self):
-        if HISTER is not None:      # signed out: a page goes to the helper's sign-in, an API call gets 401 JSON; 403; 503
-            return self.reply(*HISTER.respond(self.hister(), self.hister_page(), self.ctx()))
+        if NOGON is not None:      # signed out: a page goes to the helper's sign-in, an API call gets 401 JSON; 403; 503
+            return self.reply(*NOGON.respond(self.nogon(), self.nogon_page(), self.ctx()))
         if IDENTITY is not None:
             who = self.who()
             status = who.status if not who else 403
@@ -574,8 +589,8 @@ class Handler(BaseHTTPRequestHandler):
         if path not in SIGNIN_LIMITS:
             self.close_connection = True
             return self.send(405, "Kura is read-only\n", "text/plain", headers=[("Allow", "GET, HEAD")])
-        if HISTER is not None and path == "/signout":
-            return self.hister_signout()
+        if NOGON is not None and path == "/signout":
+            return self.nogon_signout()
         if IDENTITY is None:
             self.close_connection = True
             return self.send(404, "not found\n", "text/plain")
@@ -589,14 +604,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(*signin.handle_signout(IDENTITY, self.headers, origins=ORIGINS))
         return self.reply(*signin.handle_pair(IDENTITY, self.headers, body, client))
 
-    def hister_signout(self):
-        """POST /signout in hister mode (the Rooms menu's Sign Out): same-origin only; the helper ends the Hister session
+    def nogon_signout(self):
+        """POST /signout in nogon mode (the Rooms menu's Sign Out): same-origin only; the helper ends the Nogon session
         and every id on it, this room clears its cookie, and the browser lands on /signed-out."""
         if signin.read_body(self.headers, self.rfile, signin.MAX_FORM) is None:
             return self.too_large()
-        if not signin.same_origin(self.headers, HISTER.secure, ORIGINS):
+        if not signin.same_origin(self.headers, NOGON.secure, ORIGINS):
             return self.send(403, "cross-site sign-out refused\n", "text/plain", headers=[NO_STORE])
-        ended, cookies = HISTER.signout(self.headers)
+        ended, cookies = NOGON.signout(self.headers)
         print("kura: sign-out%s" % ("" if ended else " (the sign-in service didn't answer; this room's cookie is cleared)"),
               file=sys.stderr, flush=True)
         return self.reply(303, [("Location", "/signed-out"), NO_STORE] + [("Set-Cookie", c) for c in cookies], b"")
@@ -619,15 +634,15 @@ class Handler(BaseHTTPRequestHandler):
         return self.prefs(body)
 
     def prefs(self, body=b""):
-        """GET/PUT /api/prefs as the resolved principal; a renewed session cookie rides along. In hister mode with the
+        """GET/PUT /api/prefs as the resolved principal; a renewed session cookie rides along. In nogon mode with the
         helper they are the account's (vaultkit 0.21, docs/contracts/prefs.md): forwarded with the caller's own
-        credential. Otherwise (no helper, or not hister mode) this room's own store answers."""
-        if HISTER is not None:
-            fwd = HISTER.forward_prefs(self.hister(), "GET" if self.command == "HEAD" else self.command, self.headers,
+        credential. Otherwise (no helper, or not nogon mode) this room's own store answers."""
+        if NOGON is not None:
+            fwd = NOGON.forward_prefs(self.nogon(), "GET" if self.command == "HEAD" else self.command, self.headers,
                                        body, self.origins())
             if fwd is not None:
                 status, headers, data = fwd
-                return self.reply(status, headers + [("Set-Cookie", c) for c in self.hister().cookies], data)
+                return self.reply(status, headers + [("Set-Cookie", c) for c in self.nogon().cookies], data)
         try:
             store = prefs_store()
         except (OSError, sqlite3.Error) as err:
@@ -637,7 +652,7 @@ class Handler(BaseHTTPRequestHandler):
             out = signin.handle_prefs(store, self.principal(), self.command, self.headers, body,
                                       IDENTITY.secure if IDENTITY is not None else SECURE, origins=self.origins())
         status, headers, data = out
-        cookies = self.hister().cookies if HISTER is not None else self.who().cookies if IDENTITY is not None else ()
+        cookies = self.nogon().cookies if NOGON is not None else self.who().cookies if IDENTITY is not None else ()
         return self.reply(status, headers + [("Set-Cookie", c) for c in cookies], data)
 
     def origins(self):
@@ -658,8 +673,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def ctx(self):
         """theme, text size, previewPane (machiya.js writes them as cookies). A browser with none yet is drawn in the
-        signed-in account's settings (histerauth's check carries them)."""
-        res = getattr(self, "_hres", None) if HISTER is not None else None
+        signed-in account's settings (nogonauth's check carries them)."""
+        res = getattr(self, "_hres", None) if NOGON is not None else None
         ctx = shell.prefs(self.headers.get("Cookie"), account=res.prefs if res else None)
         ctx.banner = bool(res and res.banner)           # the Tailscale fallback let this request in: say so
         return ctx
@@ -754,9 +769,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.changelog()
         if path == "/signin" and IDENTITY is not None:      # the form, before the gate (404 when sign-in is off)
             return self.reply(*signin.handle_get(IDENTITY, self.headers, url.query))
-        if HISTER is not None and path == "/signed-out":    # where a sign-out lands: no notes, no vault names
+        if NOGON is not None and path == "/signed-out":    # where a sign-out lands: no notes, no vault names
             return self.send(200, shell.signed_out(self.ctx()), headers=[NO_STORE])
-        if (HISTER is not None or (IDENTITY is not None and IDENTITY.signin)) and (
+        if (NOGON is not None or (IDENTITY is not None and IDENTITY.signin)) and (
                 path in SHARED_UI or path.startswith("/static/icons/") or path == "/favicon.ico"):
             return self.static("icons/kura.ico" if path == "/favicon.ico" else path[8:], query)   # the sign-in page's stylesheet and icons: vendored, no notes
         if not self.allowed():
@@ -793,9 +808,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(302, "", "text/plain", headers=[("Location", local_path(ref.path))] + cookies)
         if path == "/settings":
             p = self.principal()
-            if HISTER is not None:
-                prefs_state = HISTER.prefs_state(self.hister())
-                account = p.name if p is not None and p.via == "hister" else ""
+            if NOGON is not None:
+                prefs_state = NOGON.prefs_state(self.nogon())
+                account = p.name if p is not None and p.via == "nogon" else ""
             else:
                 prefs_state = "room" if shell.view.prefs_url else "standalone"
                 who = self.who() if IDENTITY is not None else None
@@ -1084,11 +1099,11 @@ def main():
         VERSION, vaultkit_version(), repo,
         ", ".join("%s%s" % (x.name, " (default)" if x.default else "") for x in state.sites), POLL,
         "from %s" % IDENTITY.path if IDENTITY is not None else
-        ("Nogon sign-in (%s), fallback %s%s" % (", ".join(sorted(HISTER.users)), HISTER.fallback,
-                                                 " (%s)" % ",".join(sorted(HISTER.fallback_users))
-                                                 if HISTER.fallback == "tailscale" else "")) if HISTER is not None else
+        ("Nogon sign-in (%s), fallback %s%s" % (", ".join(sorted(NOGON.users)), NOGON.fallback,
+                                                 " (%s)" % ",".join(sorted(NOGON.fallback_users))
+                                                 if NOGON.fallback == "tailscale" else "")) if NOGON is not None else
         "anyone (KURA_AUTH=open)" if AUTH == "open" else ",".join(sorted(USERS)) or "NOBODY (set KURA_USERS)",
-        ("to %s%s" % (HISTER_URL, " with a token" if HISTER_TOKEN_FILE else "")) if state.push else ("off (needs KURA_PUBLIC_URL)" if HISTER_URL else "off"),
+        ("to %s%s" % (NOGON_URL, " with a token" if NOGON_TOKEN_FILE else "")) if state.push else ("off (needs KURA_PUBLIC_URL)" if NOGON_URL else "off"),
         (", settings from %s" % ENV_FILE) if ENV_FILE else ""), flush=True)
     print("kura: listening on %s:%d" % (BIND, PORT), flush=True)
     if TRUSTED_PROXIES:

@@ -8,7 +8,7 @@ labels: enhancement
 What you want to do, and what gets in the way today.
 
 **Where**
-(reader, search, API, offline reading, Hister push, install)
+(reader, search, API, offline reading, Nogon push, install)
 
 **Anything else**
 How you do it now, or how another app does it.

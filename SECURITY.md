@@ -9,7 +9,7 @@ You'll get an answer within a week, and a fix or a plan before anything is discl
 ## What's in scope
 
 - **The owner gate:** reaching a note, the search or the API without being an allowed user (`KURA_USERS` and
-  `Tailscale-User-Login`; with `KURA_AUTH=hister`, a Hister user in `KURA_HISTER_USERS` through the sign-in helper and
+  `Tailscale-User-Login`; with `KURA_AUTH=nogon`, a Nogon user in `KURA_NOGON_USERS` through the sign-in helper and
   the `machiya_sso` cookie, `MACHIYA_SSO_COOKIE`). Only `/api/status` (the reduced view: no vault names) and
   `/api/changelog` are open.
 - **The identity file** (`MACHIYA_IDENTITY_FILE`): a principal reading more than its grant: a vault its `kura`
@@ -23,7 +23,7 @@ You'll get an answer within a week, and a fix or a plan before anything is discl
   without a same-origin `Origin`. Kura accepts no other `POST` or `PUT`.
 - **Private vaults:** a note from a private vault (any vault but the default without `+shared` in `KURA_VAULTS`)
   appearing where it shouldn't: an API answer to a client that sent no `vault`, a search or a query (`vault:` must
-  never widen), a feed, `/api/offline`, a Hister push, `external_links`, a cached or offline copy, or a vault that
+  never widen), a feed, `/api/offline`, a Nogon push, `external_links`, a cached or offline copy, or a vault that
   isn't marked shared being treated as one. A shared vault is treated like the default one on purpose, but a client
   that sends no `vault` still gets the default vault alone.
 - **The HTML Kura serves:** script injection from a note, a title, a tag or a snippet; a way around the sanitizer on
@@ -31,7 +31,7 @@ You'll get an answer within a week, and a fix or a plan before anything is discl
 - **The vault checkout:** a token or credential leaking into a URL, `.git/config`, a log or an error message.
 - **Offline copies:** a note that must not be kept on a device (`Archive/`, a private vault) being kept.
 
-Hister, Tailscale, Obsidian and the other servers Kura talks to are separate projects: report their problems to them.
+Nogon, Tailscale, Obsidian and the other servers Kura talks to are separate projects: report their problems to them.
 Kura trusts the `Tailscale-User-Login` header, so it must listen on `127.0.0.1` behind `tailscale serve` (see the
 README); running it on a reachable address with `KURA_AUTH=tailscale` or `open` is a misconfiguration, not a
 vulnerability.

@@ -9,7 +9,7 @@ KURA_VAULTS="personal=/vault#personal, team+shared:Team=/vault#team, work:Work=/
 Options per vault: KURA_VAULT_<NAME>_OBSIDIAN (the vault's name in Obsidian; default: its folder, else its name).
 
 The default vault lives at /n/… as before; every other vault at /v/<name>/…. A vault without +shared is private (fail
-closed: that is every vault of a KURA_VAULTS written before the flag): never pushed to Hister, never stored on a device
+closed: that is every vault of a KURA_VAULTS written before the flag): never pushed to Nogon, never stored on a device
 (Cache-Control: no-store), no external links, no feed, API-visible only when asked for. A shared vault is treated like
 the default vault in all of that, at its /v/<name>/ addresses. Niwa and Konbini read one vault each (the default), so
 no other vault gets their links, shared or not.

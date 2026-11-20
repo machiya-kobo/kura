@@ -1,28 +1,29 @@
-"""The vault push: every note Kura serves goes into Hister as label `vault`, so Hister's own UI and its extension
-find notes next to the pages they cite. Notes stay in Hister once pushed; Shiori reads notes from Kura's API instead.
+"""The vault push: every note Kura serves goes into Nogon as label `vault`, so Nogon's own UI and its extension
+find notes next to the pages they cite. Notes stay in Nogon once pushed; Shiori reads notes from Kura's API instead.
 
 - every note -> its Kura page, https://kura…/n/<slug> (project notes included; the card slug is kept in
   metadata.vault_card); a shared vault's notes -> https://kura…/v/<name>/n/<slug>, same label and metadata
-- metadata follows Hister's convention (source + <source>_* keys, as its importers do): source "vault", tags,
-  vault_path, vault_published, vault_card and ignore_skip_rules. Plain `published` clashed with Hister's own
+- metadata follows Nogon's convention (source + <source>_* keys, as its importers do): source "vault", tags,
+  vault_path, vault_published, vault_card and ignore_skip_rules. Plain `published` clashed with Nogon's own
   metadata.published (an RFC3339 date its extractor writes).
-- the hister_docs table (in KURA_DB) remembers what was pushed (URL + content hash), so a run pushes only new or
-  changed notes and deletes the Hister documents of notes that were deleted, renamed or moved to another URL. The
-  hash covers DOC_V, the URL, the published flag and the text: bump
-  DOC_V when the document's shape changes, and every note is re-sent once. A row's key is the note's path in the
-  default vault, /v/<name>/<path> in a shared one (a path never starts with /).
+- the hister_docs table (in KURA_DB; it keeps its name from before Hister became Nogon: stored names stay) remembers
+  what was pushed (URL + content hash), so a run pushes only new or changed notes and deletes the Nogon documents of
+  notes that were deleted, renamed or moved to another URL. The hash covers DOC_V, the URL, the published flag and the
+  text: bump DOC_V when the document's shape changes, and every note is re-sent once. A row's key is the note's path in
+  the default vault, /v/<name>/<path> in a shared one (a path never starts with /).
 - Private vaults are never pushed (run_once refuses them), and run() withdraws the documents of a vault that is no
   longer shared (made private, renamed or removed from KURA_VAULTS): fail closed.
-- Hister's skip rules are expected to refuse the rooms' own hosts (the extension must never capture Kura/Konbini/Niwa
+- Nogon's skip rules are expected to refuse the rooms' own hosts (the extension must never capture Kura/Konbini/Niwa
   pages); vault documents carry metadata.ignore_skip_rules, the per-document override.
-- Reconcile: Hister can lose documents Kura believes it holds (a cleanup, a reset), and an unchanged note is never
-  sent again. So a full run checks each `ok` row against Hister (`HEAD /api/document?url=`; GET if HEAD isn't
+- Reconcile: Nogon can lose documents Kura believes it holds (a cleanup, a reset), and an unchanged note is never
+  sent again. So a full run checks each `ok` row against Nogon (`HEAD /api/document?url=`; GET if HEAD isn't
   allowed) at start and then daily, forgets the rows whose document is gone, and the same run sends them again
   (`push.missing` in /api/status is the last count). A caller-or-moment failure stops the check, as it stops a push.
-- Every Hister call sends `Origin: hister://`. The default vault and the shared vaults are pushed, nothing else.
-- With KURA_HISTER_TOKEN_FILE every call also sends the owner's Hister token as `X-Access-Token`. The file is read on
-  every call through vaultkit's histerauth.hister_headers (a regenerated token needs no restart); a file that is set
-  but empty or unreadable stops the call (fail closed: nothing goes out without the token Hister will want). The
+- Every Nogon call sends `Origin: nogon://` (Nogon v0.22 and later; 0.17.0, was hister://). The default vault and the
+  shared vaults are pushed, nothing else.
+- With KURA_NOGON_TOKEN_FILE every call also sends the owner's Nogon token as `X-Access-Token`. The file is read on
+  every call through vaultkit's nogonauth.nogon_headers (a regenerated token needs no restart); a file that is set
+  but empty or unreadable stops the call (fail closed: nothing goes out without the token Nogon will want). The
   token is never logged, put in a URL or argv or an error text, and a redirect is never followed, so it can't go to
   another host.
 """
@@ -40,12 +41,14 @@ import urllib.request
 
 import api
 import search
-from vaultkit import histerauth
+from vaultkit import nogonauth
 
-RECONCILE_EVERY = 24 * 3600        # seconds between checks that Hister still holds what Kura sent
+RECONCILE_EVERY = 24 * 3600        # seconds between checks that Nogon still holds what Kura sent
 RECONCILE_LIMIT = 300              # seconds a check may take before it stops (the next run starts over)
 RETRY_HTTP = (401, 403, 408, 425, 429)     # about the caller or the moment, not the note: never "refused"
-RETRY_ROW = re.compile(r"^refused: (hister unreachable|HTTP (401|403|408|425|429|5[0-9]{2})\b)")
+# a stored refusal that was about the caller or the moment, sent again. Rows written before 0.17.0 say "hister
+# unreachable" (stored text stays as it is), newer ones "nogon unreachable": both match.
+RETRY_ROW = re.compile(r"^refused: ((hister|nogon) unreachable|HTTP (401|403|408|425|429|5[0-9]{2})\b)")
 LABEL = "vault"
 DOC_V = 2                           # the document's shape; 2 = the vault_* metadata keys
 SCHEMA = """CREATE TABLE IF NOT EXISTS hister_docs (
@@ -60,9 +63,9 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 OPENER = urllib.request.build_opener(NoRedirect)
 
 
-class Hister:
-    """The two Hister calls the push needs, over HISTER_URL (for example http://hister:4433 on a shared Docker network).
-    `token_file`: KURA_HISTER_TOKEN_FILE, the owner's Hister token ('' = send none)."""
+class Nogon:
+    """The calls the push makes to Nogon, over KURA_NOGON_URL (for example http://nogon:4433 on a shared Docker network).
+    `token_file`: KURA_NOGON_TOKEN_FILE, the owner's Nogon token ('' = send none)."""
 
     def __init__(self, url, token_file=""):
         self.api = url.rstrip("/")
@@ -75,9 +78,9 @@ class Hister:
         self.retry = False
         data = json.dumps(body).encode() if body is not None else None
         headers = {"Accept": "application/json", "Content-Type": "application/json"}
-        headers.update(histerauth.hister_headers(self.token_file))     # Origin, and X-Access-Token (re-read when it changes)
+        headers.update(nogonauth.nogon_headers(self.token_file))     # Origin, and X-Access-Token (re-read when it changes)
         if self.token_file and "X-Access-Token" not in headers:         # set but empty or unreadable: fail closed
-            self.error = "hister unreachable: no usable token in KURA_NOGON_TOKEN_FILE"      # "unreachable": retried
+            self.error = "nogon unreachable: no usable token in KURA_NOGON_TOKEN_FILE"      # "unreachable": retried
             self.retry = True
             return 0, None
         req = urllib.request.Request(self.api + path, data=data, method=method, headers=headers)
@@ -87,11 +90,11 @@ class Hister:
         except urllib.error.HTTPError as e:
             raw, status = e.read(), e.code
         except (urllib.error.URLError, OSError, ValueError) as e:
-            self.error = "hister unreachable: %s" % e
+            self.error = "nogon unreachable: %s" % e
             self.retry = True
             return 0, None
         self.error = "" if status < 300 else "HTTP %d: %s" % (status, raw[:200].decode("utf-8", "replace"))
-        self.retry = status in RETRY_HTTP or status >= 500      # not signed in (yet), throttled, or Hister is struggling
+        self.retry = status in RETRY_HTTP or status >= 500      # not signed in (yet), throttled, or Nogon is struggling
         return status, raw
 
     def add(self, doc):
@@ -99,7 +102,7 @@ class Hister:
         return 200 <= status < 300
 
     def exists(self, url):
-        """Is this exact URL a document in Hister? True or False; None when Hister can't say now (self.retry, or an
+        """Is this exact URL a document in Nogon? True or False; None when Nogon can't say now (self.retry, or an
         answer that is neither 200 nor 404): the caller stops."""
         path = "/api/document?url=" + urllib.parse.quote(url, safe="")
         status, _ = self.call("HEAD" if self.head_ok else "GET", path)
@@ -129,8 +132,8 @@ def in_scope(key, prefix):
 
 
 class Push:
-    def __init__(self, hister_url, db_path, subdir, base_url, token_file=""):     # subdir: the default vault's folder
-        self.h = Hister(hister_url, token_file)
+    def __init__(self, nogon_url, db_path, subdir, base_url, token_file=""):     # subdir: the default vault's folder
+        self.h = Nogon(nogon_url, token_file)
         self.subdir, self.base = subdir, base_url.rstrip("/")
         os.makedirs(os.path.dirname(db_path) or ".", exist_ok=True)
         self.db = sqlite3.connect(db_path, check_same_thread=False)
@@ -139,7 +142,7 @@ class Push:
         self.db.commit()
         self.lock = threading.Lock()
         self.last = {}
-        self.pending = True             # run on the first sync, and again after an unreachable Hister
+        self.pending = True             # run on the first sync, and again after an unreachable Nogon
         self.reconciled = None          # when the last complete reconcile ended (time.time()); None: not yet
         self.missing = None             # how many documents are STILL gone after the last reconcile's re-push (None: not yet checked)
         self.restored = None            # how many the last reconcile found gone and sent again
@@ -179,7 +182,7 @@ class Push:
     def run_once(self, vault, notes, head=""):
         """Push `notes` (the notes Kura shows) of the default vault or a shared one, delete what's gone. Returns the
         summary."""
-        if getattr(vault, "private", False):      # private vaults never reach Hister (docs/contracts/kura-api.md, rule 2)
+        if getattr(vault, "private", False):      # private vaults never reach Nogon (docs/contracts/kura-api.md, rule 2)
             raise ValueError("refusing to push the private vault %r to Nogon" % getattr(vault, "name", ""))
         key = scope(vault)
         known = {k[len(key):]: v for k, v in self.rows().items() if in_scope(k, key)}
@@ -200,7 +203,7 @@ class Push:
             if not ok and self.h.retry:
                 complete = False
                 break                   # nothing recorded; the next sync tries again
-            # a refused note (e.g. Hister's sensitive-content check) is retried when it changes
+            # a refused note (e.g. Nogon's sensitive-content check) is retried when it changes
             self.save_row(key + rel, url, sha, "ok" if ok else "refused: " + self.h.error[:120])
             pushed += ok
             failed += not ok
@@ -210,7 +213,7 @@ class Push:
                     self.save_row(key + rel, None, None, None)
                     deleted += 1
         if deleted:
-            self.reconciled = None      # a delete-by-query may take more than its one document (Hister's url:"…" is a
+            self.reconciled = None      # a delete-by-query may take more than its one document (Nogon's url:"…" is a
                                         # query): the next run checks that everything else is still there
         self.pending = not complete
         self.last = {"at": int(datetime.datetime.now().timestamp()), "pushed": pushed, "deleted": deleted,
@@ -221,8 +224,8 @@ class Push:
         return self.last
 
     def withdraw(self, shared):
-        """Delete from Hister what was pushed for a vault that isn't shared any more (not in `shared`, the names of the
-        shared vaults now configured). A row stays until Hister confirms the delete. -> (deleted, complete)."""
+        """Delete from Nogon what was pushed for a vault that isn't shared any more (not in `shared`, the names of the
+        shared vaults now configured). A row stays until Nogon confirms the delete. -> (deleted, complete)."""
         deleted, complete = 0, True
         for k, row in self.rows().items():
             if k.startswith("/v/") and k[3:].split("/", 1)[0] not in shared:
@@ -243,8 +246,8 @@ class Push:
         return self.pending or self.reconciled is None or time.time() - self.reconciled >= self.reconcile_every
 
     def reconcile(self):
-        """Check every `ok` row against Hister and forget the rows whose document is gone, so the run that follows sends
-        them again. -> (checked, missing, complete). Stops at once when Hister can't answer (a failure about the caller
+        """Check every `ok` row against Nogon and forget the rows whose document is gone, so the run that follows sends
+        them again. -> (checked, missing, complete). Stops at once when Nogon can't answer (a failure about the caller
         or the moment, or anything but 200 and 404): complete is False and the next run starts over."""
         checked = missing = 0
         started = time.monotonic()
@@ -294,7 +297,7 @@ class Push:
                 self.missing = len(self.lost)           # until this run's re-push has been seen (settle, below)
                 report = (gone, checked)
             else:
-                complete = False                        # Hister couldn't say: the next sync checks again
+                complete = False                        # Nogon couldn't say: the next sync checks again
         for vault, notes, head in jobs:
             r = self.run_once(vault, notes, head)
             for k in total:

@@ -89,7 +89,7 @@ import sites       # noqa: E402
 import api         # noqa: E402
 import pages       # noqa: E402
 from vaultkit import palettes  # noqa: E402
-from vaultkit import histerauth  # noqa: E402
+from vaultkit import nogonauth  # noqa: E402
 from vaultkit import websafe  # noqa: E402
 from vaultkit import identity  # noqa: E402
 
@@ -607,17 +607,35 @@ class AuthTest(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "1"), r.stderr)
         r = self.run_kura({"KURA_USERS": "owner@test", "KURA_BIND": "127.0.0.1"})        # loopback needs none
         self.assertEqual(r.returncode, 0, r.stderr)
-        hister = {"KURA_AUTH": "hister", "KURA_AUTH_URL": "http://helper:8081", "KURA_HISTER_USERS": "owner",
-                  "KURA_AUTH_SIGNIN_URL": "https://hister.test/machiya/signin", "KURA_PUBLIC_URL": "https://kura.test",
+        nogon = {"KURA_AUTH": "nogon", "KURA_AUTH_URL": "http://helper:8081", "KURA_NOGON_USERS": "owner",
+                  "KURA_AUTH_SIGNIN_URL": "https://nogon.test/machiya/signin", "KURA_PUBLIC_URL": "https://kura.test",
                   "KURA_BIND": "0.0.0.0"}
-        r = self.run_kura(hister)                                                         # fallback none: the header is never read
+        r = self.run_kura(nogon)                                                         # fallback none: the header is never read
         self.assertEqual(r.returncode, 0, r.stderr)
-        r = self.run_kura(dict(hister, KURA_AUTH_FALLBACK="tailscale", KURA_USERS="owner@test", KURA_BIND_BEHIND_PROXY="1"))
+        r = self.run_kura(dict(nogon, KURA_AUTH_FALLBACK="tailscale", KURA_USERS="owner@test", KURA_BIND_BEHIND_PROXY="1"))
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("KURA_TRUSTED_PROXIES", r.stderr)
-        r = self.run_kura(dict(hister, KURA_AUTH_FALLBACK="tailscale", KURA_USERS="owner@test",
+        r = self.run_kura(dict(nogon, KURA_AUTH_FALLBACK="tailscale", KURA_USERS="owner@test",
                                KURA_TRUSTED_PROXIES="10.210.4.2/32"))
         self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_an_old_hister_name_on_its_own_stops_kura_at_start(self):
+        """0.17.0: KURA_AUTH=hister and KURA_HISTER_URL/_TOKEN_FILE/_USERS are no longer read; on their own they stop
+        Kura with a message naming the new setting, never a traceback."""
+        sign = {"KURA_AUTH_URL": "http://helper:8081", "KURA_AUTH_SIGNIN_URL": "https://nogon.test/machiya/signin",
+                "KURA_PUBLIC_URL": "https://kura.test", "KURA_BIND": "127.0.0.1"}
+        for env, new in (({"KURA_AUTH": "hister", "KURA_NOGON_USERS": "owner", **sign}, "KURA_AUTH=nogon"),
+                         ({"KURA_AUTH": "nogon", "KURA_HISTER_USERS": "owner", **sign}, "KURA_NOGON_USERS"),
+                         ({"KURA_USERS": "owner@test", "KURA_BIND": "127.0.0.1", "KURA_HISTER_URL": "http://h:1"}, "KURA_NOGON_URL"),
+                         ({"KURA_USERS": "owner@test", "KURA_BIND": "127.0.0.1", "KURA_HISTER_TOKEN_FILE": "/t"}, "KURA_NOGON_TOKEN_FILE")):
+            r = self.run_kura(env)
+            self.assertNotEqual(r.returncode, 0, env)
+            self.assertIn(new, r.stderr, env)
+            self.assertNotIn("Traceback", r.stderr, env)
+        r = self.run_kura({"KURA_USERS": "owner@test", "KURA_BIND": "127.0.0.1", "KURA_HISTER_URL": "http://h:1",
+                           "KURA_NOGON_URL": "http://n:1"}, "import kura; print(kura.NOGON_URL)")
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "http://n:1"), r.stderr)   # beside the new name: ignored
+        self.assertIn("KURA_HISTER_URL: an old name, ignored", r.stderr)
 
     def test_defaults_name_no_owner(self):
         """Nothing is set: the vault is the repo root, nobody is allowed, and the one vault is called notes."""
@@ -806,7 +824,7 @@ class HeaderInjectionTest(unittest.TestCase):
 
 class RemoteImagesTest(unittest.TestCase):
     """vaultkit 0.29: on a page an image from another site waits for a click; the JSON API (Shiori renders that HTML without
-    machiya.js) and the Hister push keep loading it; a vault's own image is never held back."""
+    machiya.js) and the Nogon push keep loading it; a vault's own image is never held back."""
 
     def note(self):
         import copy
@@ -1595,17 +1613,17 @@ class ChangelogTest(unittest.TestCase):
 
 
 SID = "mhs_" + "A" * 43                     # a sign-in id the fake helper knows (the browser's machiya_sso cookie)
-SID_OTHER = "mhs_" + "B" * 43               # a Hister account that isn't the owner's
+SID_OTHER = "mhs_" + "B" * 43               # a Nogon account that isn't the owner's
 SID_STRANGER = "mhs_" + "C" * 43            # one the helper has never seen
-HISTER_TOKEN = "owner-token-for-tests"
+NOGON_TOKEN = "owner-token-for-tests"
 
 
 class FakeHelper:
-    """hister-login's /v1/check, /healthz and /v1/signout, as histerauth.HisterAuth's `fetch`."""
+    """nogon-login's /v1/check, /healthz and /v1/signout, as nogonauth.NogonAuth's `fetch`."""
 
     def __init__(self):
         self.sessions = {SID: "owner", SID_OTHER: "someone"}
-        self.tokens = {HISTER_TOKEN: "owner"}
+        self.tokens = {NOGON_TOKEN: "owner"}
         self.down = False
         self.calls = []
         self.rev, self.prefs = 3, {"theme": "night", "palette": "nord", "text_size": "large"}   # the owner's account
@@ -1639,19 +1657,19 @@ class FakeHelper:
         return 404, b"{}"
 
 
-class HisterModeTest(unittest.TestCase):
-    """KURA_AUTH=hister with no Tailscale fallback (the gate-0 checks for a `none` room). Off by default: every other test
+class NogonModeTest(unittest.TestCase):
+    """KURA_AUTH=nogon with no Tailscale fallback (the gate-0 checks for a `none` room). Off by default: every other test
     here runs without it."""
-    SIGNIN = "https://hister.test/machiya/signin"
+    SIGNIN = "https://nogon.test/machiya/signin"
 
     def setUp(self):
         self.helper = FakeHelper()
-        old = (kura.HISTER, kura.ORIGINS, kura.shell.SIGNIN, kura.AUTH)
-        kura.AUTH = "hister"
-        kura.HISTER = histerauth.HisterAuth("kura", self.SIGNIN, ["owner"], "https://kura.test", "http://helper.test",
+        old = (kura.NOGON, kura.ORIGINS, kura.shell.SIGNIN, kura.AUTH)
+        kura.AUTH = "nogon"
+        kura.NOGON = nogonauth.NogonAuth("kura", self.SIGNIN, ["owner"], "https://kura.test", "http://helper.test",
                                             fallback="none", fetch=self.helper)
         kura.ORIGINS, kura.shell.SIGNIN = ("https://kura.test",), True
-        self.addCleanup(lambda: (setattr(kura, "HISTER", old[0]), setattr(kura, "ORIGINS", old[1]),
+        self.addCleanup(lambda: (setattr(kura, "NOGON", old[0]), setattr(kura, "ORIGINS", old[1]),
                                  setattr(kura.shell, "SIGNIN", old[2]),
                                  setattr(kura, "AUTH", old[3])))
 
@@ -1694,8 +1712,8 @@ class HisterModeTest(unittest.TestCase):
         self.assertEqual(self.call("/api/search?q=tea", tailscale=False)[0], 401)
         self.assertEqual(self.call("/api/prefs", method="PUT", body=b"{}", headers={"Content-Length": "2"})[0], 401)
 
-    def test_a_hister_session_a_token_and_an_app_id_open_it_and_the_owner_sees_every_vault(self):
-        for headers in (self.cookie(), {"X-Access-Token": HISTER_TOKEN}, {"Authorization": "Bearer " + HISTER_TOKEN},
+    def test_a_nogon_session_a_token_and_an_app_id_open_it_and_the_owner_sees_every_vault(self):
+        for headers in (self.cookie(), {"X-Access-Token": NOGON_TOKEN}, {"Authorization": "Bearer " + NOGON_TOKEN},
                         {"Authorization": "Bearer " + SID}):
             self.assertEqual(self.call("/", headers=headers, tailscale=False)[0], 200, headers)
             status, _, body = self.call("/api/vaults", headers=headers)
@@ -1707,9 +1725,9 @@ class HisterModeTest(unittest.TestCase):
 
     def test_a_present_but_invalid_credential_is_never_passed_over(self):
         for headers in ({"X-Access-Token": "wrong-token"}, {"Authorization": "Bearer wrong-token"}, self.cookie(SID_STRANGER),
-                        {"X-Access-Token": HISTER_TOKEN, "Cookie": "machiya_sso=" + SID_STRANGER}, {"Authorization": "Bearer mch_x"}):
+                        {"X-Access-Token": NOGON_TOKEN, "Cookie": "machiya_sso=" + SID_STRANGER}, {"Authorization": "Bearer mch_x"}):
             status, _, _ = self.call("/api/search?q=tea", headers=headers)
-            expect = 200 if headers.get("X-Access-Token") == HISTER_TOKEN else 401      # the token comes first
+            expect = 200 if headers.get("X-Access-Token") == NOGON_TOKEN else 401      # the token comes first
             self.assertEqual(status, expect, headers)
         _, headers, _ = self.call("/", headers=self.cookie(SID_STRANGER))
         self.assertIn("machiya_sso=;", " ".join(headers.get_all("Set-Cookie")))       # a stale cookie is cleared
@@ -1748,13 +1766,13 @@ class HisterModeTest(unittest.TestCase):
         put2 = json.dumps({"prefs": {"theme": "day"}}).encode()
         status, _, body = self.call("/api/prefs", method="PUT", body=put2,
                                     headers={"Content-Type": "application/json", "Content-Length": str(len(put2)),
-                                             "X-Access-Token": HISTER_TOKEN})
+                                             "X-Access-Token": NOGON_TOKEN})
         self.assertEqual((status, self.helper.prefs["theme"]), (200, "day"))          # a client with the token needs no Origin
-        self.assertEqual([c for c in self.helper.calls if c[1] == "/v1/prefs"][-1][2]["X-Access-Token"], HISTER_TOKEN)
+        self.assertEqual([c for c in self.helper.calls if c[1] == "/v1/prefs"][-1][2]["X-Access-Token"], NOGON_TOKEN)
         self.assertEqual(self.call("/api/prefs", tailscale=True)[0], 401)             # signed out: no account for a Tailscale login
         self.assertEqual(self.call("/api/prefs", headers=self.cookie(SID_OTHER))[0], 403)
         self.helper.down = True
-        kura.HISTER.cache.clear()
+        kura.NOGON.cache.clear()
         self.assertEqual(self.call("/api/prefs", headers=self.cookie())[0], 503)
         self.helper.down = False
 
@@ -1772,7 +1790,7 @@ class HisterModeTest(unittest.TestCase):
         self.assertIn("Saved to your account.", body)
         self.assertIn('<form class="item" method="post" action="/signout"><span>Signed in as owner</span>', body)
         self.assertEqual(re.findall(r"<h2 id=\"[a-z-]+\">([^<]+)</h2>", body), ["Appearance", "Reading", "Rooms", "Account", "About"])
-        _, _, body = self.call("/settings", headers={"X-Access-Token": HISTER_TOKEN}, tailscale=False)
+        _, _, body = self.call("/settings", headers={"X-Access-Token": NOGON_TOKEN}, tailscale=False)
         self.assertIn('data-prefs-state="account"', body)
         self.assertNotIn("action=\"/signout\"", body)                                  # a token has nothing to sign out of
 
@@ -1785,12 +1803,12 @@ class HisterModeTest(unittest.TestCase):
             self.assertEqual(out["vault_count"], 2)
             for name in ("work", "personal", "Work Notes"):
                 self.assertNotIn(name, body, headers)
-            self.assertEqual((out["ready"], out["auth"]), (True, "hister"))
+            self.assertEqual((out["ready"], out["auth"]), (True, "nogon"))
         out = json.loads(self.call("/api/status", headers=self.cookie(), tailscale=False)[2])
         self.assertEqual(sorted(out["vaults"]), ["personal", "work"])       # the signed-in owner gets the detail
         self.assertEqual(self.call("/api/changelog", tailscale=False)[0], 200)
 
-    def test_a_hister_account_that_is_not_the_owners_is_403(self):
+    def test_a_nogon_account_that_is_not_the_owners_is_403(self):
         for path in ("/", "/api/search?q=tea", "/api/vaults"):
             status, _, body = self.call(path, headers=self.cookie(SID_OTHER))
             self.assertEqual(status, 403, path)
@@ -1807,8 +1825,8 @@ class HisterModeTest(unittest.TestCase):
             status, _, body = self.call("/api/search?q=tea", headers=headers, tailscale=ts)
             self.assertEqual((status, json.loads(body)["error"]), (503, "sign-in is unavailable"), headers)
         self.helper.down = False
-        kura.HISTER.cache.clear()
-        kura.HISTER.health = (None, True)
+        kura.NOGON.cache.clear()
+        kura.NOGON.health = (None, True)
         self.assertEqual(self.call("/", headers=self.cookie())[0], 200)           # and back when it answers again
 
     def test_status_and_changelog_stay_open_and_status_names_the_mode(self):
@@ -1818,7 +1836,7 @@ class HisterModeTest(unittest.TestCase):
             self.assertEqual(status, 200, path)
         status, _, body = self.call("/api/status", tailscale=False)
         out = json.loads(body)
-        self.assertEqual((out["auth"], out["ready"]), ("hister", True))
+        self.assertEqual((out["auth"], out["ready"]), ("nogon", True))
         self.assertNotIn("repo", out)                                     # the open view carries no configuration
         self.helper.down = False
         out = json.loads(self.call("/api/status", headers=self.cookie(), tailscale=False)[2])
@@ -1850,7 +1868,7 @@ class HisterModeTest(unittest.TestCase):
         self.assertEqual(self.call("/manifest.webmanifest", tailscale=False)[0], 401)
 
     def test_nothing_changes_without_the_mode(self):
-        kura.HISTER = None
+        kura.NOGON = None
         kura.shell.SIGNIN = False
         _, _, body = self.call("/", tailscale=True)
         self.assertNotIn("machiya-signin", body)
@@ -1858,61 +1876,71 @@ class HisterModeTest(unittest.TestCase):
         self.assertEqual(self.call("/api/search?q=tea", tailscale=False)[0], 403)          # the old gate, as before
 
     def test_start_up_settings(self):
-        env = {"KURA_AUTH": "hister", "KURA_AUTH_URL": "http://helper:8081", "KURA_AUTH_SIGNIN_URL": self.SIGNIN,
-               "KURA_HISTER_USERS": "owner", "KURA_PUBLIC_URL": "https://kura.test"}
-        old = kura.AUTH
-        self.addCleanup(setattr, kura, "AUTH", old)
-        kura.AUTH = "tailscale"
-        self.assertIsNone(kura.hister_auth(env, "0.0.0.0", True))                          # inert unless asked for
-        kura.AUTH = "hister"
-        auth = kura.hister_auth(env, "0.0.0.0", True)
-        self.assertEqual((auth.fallback, sorted(auth.users)), ("none", ["owner"]))
-        auth = kura.hister_auth(dict(env, KURA_AUTH_ACCEPT_ORIGINS="https://shiori-hosted.test, https://kura.test"), "0.0.0.0", True)
-        self.assertEqual(auth.audiences, ["https://kura.test", "https://shiori-hosted.test"])   # the hosted pages' room sessions
-        with self.assertRaises(SystemExit):
-            kura.hister_auth(dict(env, KURA_AUTH_ACCEPT_ORIGINS="https://x.test/path"), "0.0.0.0", True)
-        auth = kura.hister_auth(dict(env, KURA_AUTH_FALLBACK=" Tailscale ", KURA_USERS="owner@test"), "127.0.0.1", True)
-        self.assertEqual((auth.fallback, sorted(auth.fallback_users)), ("tailscale", ["owner@test"]))   # now allowed
-        for flags in ({}, {"KURA_BIND_BEHIND_PROXY": "1"}):                                   # a non-loopback bind names the proxy
-            with self.assertRaises(SystemExit, msg=flags):
-                kura.hister_auth(dict(env, KURA_AUTH_FALLBACK="tailscale", KURA_USERS="owner@test", **flags), "0.0.0.0", True)
-        auth = kura.hister_auth(dict(env, KURA_AUTH_FALLBACK="tailscale", KURA_USERS="owner@test",
-                                     KURA_TRUSTED_PROXIES="10.210.4.2/32"), "0.0.0.0", True)
-        self.assertEqual(auth.fallback, "tailscale")
-        for bad in ({"KURA_AUTH_FALLBACK": "grace"}, {"KURA_USERS": "*", "KURA_AUTH_FALLBACK": "tailscale"},
-                    {"KURA_PUBLIC_URL": ""}, {"KURA_HISTER_USERS": ""},
-                    {"KURA_HISTER_USERS": "*"}, {"KURA_AUTH_URL": ""}, {"KURA_AUTH_SIGNIN_URL": ""}):
-            with self.assertRaises(SystemExit, msg=bad):
-                kura.hister_auth(dict(env, **bad), "0.0.0.0", True)
-        with self.assertRaises(SystemExit):
-            kura.auth_mode("hister", "/etc/identity.toml")                                # not combined with the file yet
-        self.assertEqual(kura.auth_mode("hister", ""), "hister")
-
-    def test_nogon_names(self):
-        """0.16.0, the rename's stage 1: KURA_AUTH=nogon and the KURA_NOGON_* settings, the old names still read."""
-        self.assertEqual(kura.auth_mode(" Nogon ", ""), "hister")
-        with self.assertRaises(SystemExit):
-            kura.auth_mode("nogon", "/etc/identity.toml")
         env = {"KURA_AUTH": "nogon", "KURA_AUTH_URL": "http://helper:8081", "KURA_AUTH_SIGNIN_URL": self.SIGNIN,
                "KURA_NOGON_USERS": "owner", "KURA_PUBLIC_URL": "https://kura.test"}
         old = kura.AUTH
         self.addCleanup(setattr, kura, "AUTH", old)
-        kura.AUTH = "hister"
+        kura.AUTH = "tailscale"
+        self.assertIsNone(kura.nogon_auth(env, "0.0.0.0", True))                          # inert unless asked for
+        kura.AUTH = "nogon"
+        auth = kura.nogon_auth(env, "0.0.0.0", True)
+        self.assertEqual((auth.fallback, sorted(auth.users)), ("none", ["owner"]))
+        auth = kura.nogon_auth(dict(env, KURA_AUTH_ACCEPT_ORIGINS="https://shiori-hosted.test, https://kura.test"), "0.0.0.0", True)
+        self.assertEqual(auth.audiences, ["https://kura.test", "https://shiori-hosted.test"])   # the hosted pages' room sessions
+        with self.assertRaises(SystemExit):
+            kura.nogon_auth(dict(env, KURA_AUTH_ACCEPT_ORIGINS="https://x.test/path"), "0.0.0.0", True)
+        auth = kura.nogon_auth(dict(env, KURA_AUTH_FALLBACK=" Tailscale ", KURA_USERS="owner@test"), "127.0.0.1", True)
+        self.assertEqual((auth.fallback, sorted(auth.fallback_users)), ("tailscale", ["owner@test"]))   # now allowed
+        for flags in ({}, {"KURA_BIND_BEHIND_PROXY": "1"}):                                   # a non-loopback bind names the proxy
+            with self.assertRaises(SystemExit, msg=flags):
+                kura.nogon_auth(dict(env, KURA_AUTH_FALLBACK="tailscale", KURA_USERS="owner@test", **flags), "0.0.0.0", True)
+        auth = kura.nogon_auth(dict(env, KURA_AUTH_FALLBACK="tailscale", KURA_USERS="owner@test",
+                                     KURA_TRUSTED_PROXIES="10.210.4.2/32"), "0.0.0.0", True)
+        self.assertEqual(auth.fallback, "tailscale")
+        for bad in ({"KURA_AUTH_FALLBACK": "grace"}, {"KURA_USERS": "*", "KURA_AUTH_FALLBACK": "tailscale"},
+                    {"KURA_PUBLIC_URL": ""}, {"KURA_NOGON_USERS": ""},
+                    {"KURA_NOGON_USERS": "*"}, {"KURA_AUTH_URL": ""}, {"KURA_AUTH_SIGNIN_URL": ""}):
+            with self.assertRaises(SystemExit, msg=bad):
+                kura.nogon_auth(dict(env, **bad), "0.0.0.0", True)
+        with self.assertRaises(SystemExit):
+            kura.auth_mode("nogon", "/etc/identity.toml")                                 # not combined with the file yet
+        self.assertEqual(kura.auth_mode(" Nogon ", ""), "nogon")
+
+    def test_the_old_hister_names_stop_kura_naming_the_new_ones(self):
+        """0.17.0, the rename's stage 3: KURA_AUTH=hister and the KURA_HISTER_* settings are no longer read. Set on
+        their own they stop Kura, naming what to use instead; beside their new twin they are ignored."""
+        with self.assertRaises(SystemExit) as cm:
+            kura.auth_mode("hister", "")
+        self.assertIn("KURA_AUTH=nogon", str(cm.exception.code))
+        env = {"KURA_AUTH": "nogon", "KURA_AUTH_URL": "http://helper:8081", "KURA_AUTH_SIGNIN_URL": self.SIGNIN,
+               "KURA_HISTER_USERS": "owner", "KURA_PUBLIC_URL": "https://kura.test"}
+        old = kura.AUTH
+        self.addCleanup(setattr, kura, "AUTH", old)
+        kura.AUTH = "nogon"
+        with self.assertRaises(SystemExit) as cm:
+            kura.nogon_auth(env, "0.0.0.0", True)
+        self.assertIn("KURA_NOGON_USERS", str(cm.exception.code))
+        with contextlib.redirect_stderr(io.StringIO()):                                  # beside the new name: ignored
+            self.assertEqual(sorted(kura.nogon_auth(dict(env, KURA_NOGON_USERS="owner2"), "0.0.0.0", True).users), ["owner2"])
+        with self.assertRaises(SystemExit) as cm:
+            with mock.patch.dict(os.environ, {"KURA_HISTER_URL": "http://h:1"}):
+                kura.nogon_setting("KURA_NOGON_URL")
+        self.assertIn("KURA_NOGON_URL", str(cm.exception.code))
         with contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(sorted(kura.hister_auth(env, "0.0.0.0", True).users), ["owner"])
-            self.assertEqual(kura.names.setting("KURA_NOGON_URL", {"KURA_HISTER_URL": "http://h:1"}), "http://h:1")
-        self.assertEqual(kura.names.setting("KURA_NOGON_URL", {"KURA_HISTER_URL": "http://h:1", "KURA_NOGON_URL": ""}), "")
-        self.assertEqual(kura.names.setting("KURA_NOGON_TOKEN_FILE", {"KURA_NOGON_TOKEN_FILE": "/t"}), "/t")
+            with mock.patch.dict(os.environ, {"KURA_HISTER_URL": "http://h:1", "KURA_NOGON_URL": ""}):
+                self.assertEqual(kura.nogon_setting("KURA_NOGON_URL"), "")              # a set new name wins, even empty
+        with mock.patch.dict(os.environ, {"KURA_NOGON_TOKEN_FILE": "/t"}):
+            self.assertEqual(kura.nogon_setting("KURA_NOGON_TOKEN_FILE"), "/t")
 
 
-class HisterFallbackTest(HisterModeTest):
-    """KURA_AUTH=hister with KURA_AUTH_FALLBACK=tailscale: only when nobody answers (the helper or Hister is down), a
+class NogonFallbackTest(NogonModeTest):
+    """KURA_AUTH=nogon with KURA_AUTH_FALLBACK=tailscale: only when nobody answers (the helper or Nogon is down), a
     Tailscale login listed in KURA_USERS is admitted as the owner, with a banner. A signed-out visitor still goes to the
     sign-in, and a login that isn't listed never gets in."""
 
     def setUp(self):
         super().setUp()
-        kura.HISTER = histerauth.HisterAuth("kura", self.SIGNIN, ["owner"], "https://kura.test", "http://helper.test",
+        kura.NOGON = nogonauth.NogonAuth("kura", self.SIGNIN, ["owner"], "https://kura.test", "http://helper.test",
                                             fallback="tailscale", fallback_users=["owner@test"], fetch=self.helper)
 
     # the `none` room's own checks (a Tailscale login opens nothing, a helper that is down is a 503) don't apply here
@@ -1935,17 +1963,17 @@ class HisterFallbackTest(HisterModeTest):
         self.assertEqual(status, 200)
         self.assertIn('data-prefs-state="unavailable"', body)
 
-    def test_the_peer_address_reaches_vaultkits_own_proxy_check(self):          # v0.29: HISTER.resolve(client=…)
+    def test_the_peer_address_reaches_vaultkits_own_proxy_check(self):          # v0.29: NOGON.resolve(client=…)
         """With trusted proxies set on the sign-in check and a peer that isn't one of them (the test client is 127.0.0.1),
         vaultkit itself refuses the Tailscale fallback, even though Kura's own header stripping is off here."""
         self.helper.down = True
-        kura.HISTER = histerauth.HisterAuth("kura", self.SIGNIN, ["owner"], "https://kura.test", "http://helper.test",
+        kura.NOGON = nogonauth.NogonAuth("kura", self.SIGNIN, ["owner"], "https://kura.test", "http://helper.test",
                                             fallback="tailscale", fallback_users=["owner@test"], fetch=self.helper,
                                             trusted=kura.trusted_proxies("10.210.4.2/32"))
         status, _, body = self.call("/")
         self.assertNotEqual(status, 200)
         self.assertNotIn("Recently Changed", body)
-        kura.HISTER = histerauth.HisterAuth("kura", self.SIGNIN, ["owner"], "https://kura.test", "http://helper.test",
+        kura.NOGON = nogonauth.NogonAuth("kura", self.SIGNIN, ["owner"], "https://kura.test", "http://helper.test",
                                             fallback="tailscale", fallback_users=["owner@test"], fetch=self.helper,
                                             trusted=kura.trusted_proxies("127.0.0.1"))
         self.assertEqual(self.call("/")[0], 200)                                # the listed peer is believed
@@ -1987,7 +2015,7 @@ class HisterFallbackTest(HisterModeTest):
             self.assertEqual(self.call("/api/status", tailscale=False)[0], 200)   # status and the others stay open
 
     def test_the_fallback_is_off_in_the_none_room_and_status_stays_open(self):
-        kura.HISTER = histerauth.HisterAuth("kura", self.SIGNIN, ["owner"], "https://kura.test", "http://helper.test",
+        kura.NOGON = nogonauth.NogonAuth("kura", self.SIGNIN, ["owner"], "https://kura.test", "http://helper.test",
                                             fallback="none", fetch=self.helper)
         self.helper.down = True
         self.assertEqual(self.call("/")[0], 503)                           # fallback none: the listed login opens nothing
@@ -2038,13 +2066,13 @@ class StatusViewTest(unittest.TestCase):
     def test_the_push_error_is_short_too(self):
         class Stub:
             def status(self):
-                return {"docs": 3, "error": "ConnectionError: http://hister.internal:4433 refused"}
+                return {"docs": 3, "error": "ConnectionError: http://nogon.internal:4433 refused"}
         kura.state.push = Stub()
         try:
             _, body = get("/api/status", user=None)
-            self.assertNotIn("hister.internal", body)
+            self.assertNotIn("nogon.internal", body)
             self.assertEqual(json.loads(body)["push"], {"docs": 3, "error": "push failed"})
-            self.assertIn("hister.internal", getj("/api/status")[1]["push"]["error"])
+            self.assertIn("nogon.internal", getj("/api/status")[1]["push"]["error"])
         finally:
             kura.state.push = None
 
@@ -2130,7 +2158,7 @@ class MirrorModeTest(unittest.TestCase):
                          [("p", "P", True, "", "personal"), ("client", "Client", False, "/v/client", "Work Client")])
 
 
-class FakeHister(kura.BaseHTTPRequestHandler):
+class FakeNogon(kura.BaseHTTPRequestHandler):
     calls = []
     tokens = []                     # the X-Access-Token of each call (None: none sent)
     redirect = False                # answer 302 to another address
@@ -2142,24 +2170,24 @@ class FakeHister(kura.BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        FakeHister.calls.append((self.path, self.headers.get("Origin"), body))
-        FakeHister.tokens.append(self.headers.get("X-Access-Token"))
-        if FakeHister.redirect:
+        FakeNogon.calls.append((self.path, self.headers.get("Origin"), body))
+        FakeNogon.tokens.append(self.headers.get("X-Access-Token"))
+        if FakeNogon.redirect:
             self.send_response(302)
             self.send_header("Location", "http://127.0.0.1:9/elsewhere")
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
-        refused = FakeHister.refuse and self.path == "/api/delete"
-        self.send_response(FakeHister.add_status if FakeHister.add_status and self.path == "/api/add"
-                           else 500 if refused else 200 if self.headers.get("Origin") == "hister://" else 403)
+        refused = FakeNogon.refuse and self.path == "/api/delete"
+        self.send_response(FakeNogon.add_status if FakeNogon.add_status and self.path == "/api/add"
+                           else 500 if refused else 200 if self.headers.get("Origin") == "nogon://" else 403)
         self.send_header("Content-Length", "2")
         self.end_headers()
         self.wfile.write(b"{}")
 
 
-class StoringHister(kura.BaseHTTPRequestHandler):
-    """A Hister that keeps what is added, answers GET and HEAD /api/document, and can lose documents."""
+class StoringNogon(kura.BaseHTTPRequestHandler):
+    """A Nogon that keeps what is added, answers GET and HEAD /api/document, and can lose documents."""
     docs = {}
     calls = []
     head = True                     # False: HEAD answers 405
@@ -2178,23 +2206,23 @@ class StoringHister(kura.BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        StoringHister.calls.append(("POST", self.path))
+        StoringNogon.calls.append(("POST", self.path))
         if self.path == "/api/add":
-            if StoringHister.add_status:
-                return self.answer(StoringHister.add_status, b"{}")
-            StoringHister.docs[body["url"]] = body
+            if StoringNogon.add_status:
+                return self.answer(StoringNogon.add_status, b"{}")
+            StoringNogon.docs[body["url"]] = body
         elif self.path == "/api/delete":
-            StoringHister.docs.pop(body["query"][len('url:"'):-1].replace("%22", '"'), None)
+            StoringNogon.docs.pop(body["query"][len('url:"'):-1].replace("%22", '"'), None)
         self.answer(201 if self.path == "/api/add" else 200, b"{}")
 
     def lookup(self):
-        StoringHister.calls.append((self.command, self.path.split("?")[0]))
-        if self.command == "HEAD" and not StoringHister.head:
+        StoringNogon.calls.append((self.command, self.path.split("?")[0]))
+        if self.command == "HEAD" and not StoringNogon.head:
             return self.answer(405)
-        if StoringHister.document_status:
-            return self.answer(StoringHister.document_status)
+        if StoringNogon.document_status:
+            return self.answer(StoringNogon.document_status)
         url = urllib.parse.unquote(self.path.split("url=", 1)[1])
-        doc = StoringHister.docs.get(url)
+        doc = StoringNogon.docs.get(url)
         self.answer(200 if doc else 404, json.dumps(doc).encode() if doc else b"")
 
     do_GET = do_HEAD = lookup
@@ -2203,9 +2231,9 @@ class StoringHister(kura.BaseHTTPRequestHandler):
 class PushTest(unittest.TestCase):
     def setUp(self):
         import push
-        self.srv = kura.ThreadingHTTPServer(("127.0.0.1", 0), FakeHister)
+        self.srv = kura.ThreadingHTTPServer(("127.0.0.1", 0), FakeNogon)
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
-        FakeHister.calls = []
+        FakeNogon.calls = []
         self.db = os.path.join(TMP, "push-%s.sqlite3" % self.id().rsplit(".", 1)[-1])
         self.p = push.Push("http://127.0.0.1:%d" % self.srv.server_address[1], self.db, "personal", "https://kura.test")
         self.notes = kura.pages.visible(kura.state.vault)
@@ -2213,61 +2241,80 @@ class PushTest(unittest.TestCase):
     def tearDown(self):
         self.srv.shutdown()
 
-    def hister_with(self, token_file):
+    def nogon_with(self, token_file):
         import push
-        FakeHister.calls, FakeHister.tokens, FakeHister.redirect = [], [], False
+        FakeNogon.calls, FakeNogon.tokens, FakeNogon.redirect = [], [], False
         db = os.path.join(TMP, "push-token-%s.sqlite3" % self.id().rsplit(".", 1)[-1])
         return push.Push("http://127.0.0.1:%d" % self.srv.server_address[1], db, "personal", "https://kura.test", token_file)
 
     def test_a_refusal_about_the_caller_is_retried_and_never_recorded_as_the_notes_own(self):
         import push
-        self.addCleanup(setattr, FakeHister, "add_status", 0)
+        self.addCleanup(setattr, FakeNogon, "add_status", 0)
         for status in (401, 403, 429, 503):
-            FakeHister.add_status = status
-            p = self.hister_with("")
+            FakeNogon.add_status = status
+            p = self.nogon_with("")
             with contextlib.redirect_stdout(io.StringIO()):
                 r = p.run_once(kura.state.vault, self.notes)
             self.assertEqual((r["pushed"], r["failed"], r["complete"]), (0, 0, False), status)   # stopped, not "refused"
             self.assertTrue(p.pending, status)
             self.assertEqual(p.rows(), {}, status)                                           # nothing recorded
-            self.assertEqual(len(FakeHister.calls), 1, status)                               # and it didn't hammer Hister
+            self.assertEqual(len(FakeNogon.calls), 1, status)                               # and it didn't hammer Nogon
             self.assertTrue(p.h.error.startswith("HTTP %d" % status))
-        FakeHister.add_status = 0
+        FakeNogon.add_status = 0
         with contextlib.redirect_stdout(io.StringIO()):
             r = p.run_once(kura.state.vault, self.notes)
         self.assertEqual((r["pushed"], r["complete"]), (4, True))                            # the next sync sends them
-        FakeHister.add_status = 400                                                          # a note's own refusal still sticks
-        p2 = self.hister_with("")
+        FakeNogon.add_status = 400                                                          # a note's own refusal still sticks
+        p2 = self.nogon_with("")
         p2.db.execute("DELETE FROM hister_docs")
         p2.db.commit()
         with contextlib.redirect_stdout(io.StringIO()):
             r = p2.run_once(kura.state.vault, self.notes)
         self.assertEqual((r["failed"], r["complete"]), (4, True))
-        FakeHister.calls = []
-        FakeHister.add_status = 0
+        FakeNogon.calls = []
+        FakeNogon.add_status = 0
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(p2.run_once(kura.state.vault, self.notes)["pushed"], 0)         # not retried until the note changes
-        self.assertEqual(FakeHister.calls, [])
+        self.assertEqual(FakeNogon.calls, [])
 
     def test_notes_refused_with_401_before_the_token_was_set_are_sent_again(self):
-        p = self.hister_with("")
+        p = self.nogon_with("")
         with contextlib.redirect_stdout(io.StringIO()):
             p.run_once(kura.state.vault, self.notes)
         for rel, row in p.rows().items():                                                    # what an older Kura recorded
             p.save_row(rel, row["url"], row["sha"], "refused: HTTP 401: sign in")
-        FakeHister.calls = []
+        FakeNogon.calls = []
         with contextlib.redirect_stdout(io.StringIO()):
             r = p.run_once(kura.state.vault, self.notes)
         self.assertEqual((r["pushed"], r["complete"]), (4, True))
         self.assertTrue(all(row["status"] == "ok" for row in p.rows().values()))
 
+    def test_unreachable_rows_old_and_new_are_sent_again(self):
+        """Rows stored before 0.17.0 say "refused: hister unreachable" (stored text stays as it is), newer ones "nogon
+        unreachable": RETRY_ROW matches both, so neither sticks as the note's own refusal."""
+        import push
+        self.assertTrue(push.RETRY_ROW.match("refused: hister unreachable: <urlopen error refused>"))
+        self.assertTrue(push.RETRY_ROW.match("refused: nogon unreachable: <urlopen error refused>"))
+        self.assertFalse(push.RETRY_ROW.match("refused: HTTP 400: sensitive content"))
+        for text in ("refused: hister unreachable: timed out", "refused: nogon unreachable: timed out"):
+            p = self.nogon_with("")
+            with contextlib.redirect_stdout(io.StringIO()):
+                p.run_once(kura.state.vault, self.notes)
+            for rel, row in p.rows().items():
+                p.save_row(rel, row["url"], row["sha"], text)
+            FakeNogon.calls = []
+            with contextlib.redirect_stdout(io.StringIO()):
+                r = p.run_once(kura.state.vault, self.notes)
+            self.assertEqual((r["pushed"], r["complete"]), (4, True), text)
+            self.assertTrue(all(row["status"] == "ok" for row in p.rows().values()), text)
+
     def reconciling(self):
         import push
-        StoringHister.docs, StoringHister.calls, StoringHister.head, StoringHister.document_status = {}, [], True, 0
-        self.addCleanup(setattr, StoringHister, "add_status", 0)
-        self.addCleanup(setattr, StoringHister, "head", True)
-        self.addCleanup(setattr, StoringHister, "document_status", 0)
-        srv = kura.ThreadingHTTPServer(("127.0.0.1", 0), StoringHister)
+        StoringNogon.docs, StoringNogon.calls, StoringNogon.head, StoringNogon.document_status = {}, [], True, 0
+        self.addCleanup(setattr, StoringNogon, "add_status", 0)
+        self.addCleanup(setattr, StoringNogon, "head", True)
+        self.addCleanup(setattr, StoringNogon, "document_status", 0)
+        srv = kura.ThreadingHTTPServer(("127.0.0.1", 0), StoringNogon)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.shutdown)
         db = os.path.join(TMP, "reconcile-%s.sqlite3" % self.id().rsplit(".", 1)[-1])
@@ -2279,32 +2326,32 @@ class PushTest(unittest.TestCase):
             r = p.run([(v, kura.pages.visible(v), v.head)], [])
         return r, out.getvalue()
 
-    def test_reconcile_sends_again_what_hister_lost(self):
+    def test_reconcile_sends_again_what_nogon_lost(self):
         p = self.reconciling()
         r, out = self.run_all(p)
         self.assertEqual((r["pushed"], r["complete"], p.missing), (4, True, 0))
         self.assertIn("reconcile: 0 missing (0 checked)", out)                    # nothing to check on the first run
-        self.assertEqual(len(StoringHister.docs), 4)
-        lost = sorted(StoringHister.docs)[:2]
+        self.assertEqual(len(StoringNogon.docs), 4)
+        lost = sorted(StoringNogon.docs)[:2]
         for url in lost:
-            del StoringHister.docs[url]                                           # Hister drops two documents on its own
+            del StoringNogon.docs[url]                                           # Nogon drops two documents on its own
         self.assertFalse(p.due())                                                 # checked today: nothing to do yet
         p.reconciled -= 24 * 3600 + 1                                             # a day later
         self.assertTrue(p.due())
-        StoringHister.calls.clear()
+        StoringNogon.calls.clear()
         r, out = self.run_all(p)
         self.assertEqual((r["pushed"], r["complete"], p.missing, p.restored), (2, True, 0, 2))   # found gone, sent again, back
-        self.assertEqual(sorted(StoringHister.docs), sorted(set(StoringHister.docs) | set(lost)))
-        self.assertTrue(set(lost) <= set(StoringHister.docs))                     # both are back
-        self.assertEqual(len(StoringHister.docs), 4)
+        self.assertEqual(sorted(StoringNogon.docs), sorted(set(StoringNogon.docs) | set(lost)))
+        self.assertTrue(set(lost) <= set(StoringNogon.docs))                     # both are back
+        self.assertEqual(len(StoringNogon.docs), 4)
         self.assertIn("kura push: reconcile: 2 missing, re-pushed (4 checked)", out)
-        self.assertEqual([c for c in StoringHister.calls if c[0] == "HEAD"].__len__(), 4)   # one cheap check per document
+        self.assertEqual([c for c in StoringNogon.calls if c[0] == "HEAD"].__len__(), 4)   # one cheap check per document
         self.assertEqual((p.status()["missing"], p.status()["restored"]), (0, 2))   # "missing" is what is STILL gone
         self.assertEqual(p.status()["error"], None)                              # a 404 on the check is not an error to show
         self.assertFalse(p.due())
-        StoringHister.calls.clear()
+        StoringNogon.calls.clear()
         r, out = self.run_all(p)                                                  # not due: nothing sent, nothing asked
-        self.assertEqual((r["pushed"], StoringHister.calls), (0, []))
+        self.assertEqual((r["pushed"], StoringNogon.calls), (0, []))
 
     def test_a_delete_makes_the_next_run_check_everything_else(self):
         p = self.reconciling()
@@ -2317,30 +2364,30 @@ class PushTest(unittest.TestCase):
         self.assertEqual(r["deleted"], 1)
         self.assertIsNone(p.reconciled)                                              # a delete-by-query may take more than one
         self.assertTrue(p.due())
-        collateral = next(u for u in StoringHister.docs if u.endswith("Lantern"))
-        del StoringHister.docs[collateral]                                           # what such a delete took with it
+        collateral = next(u for u in StoringNogon.docs if u.endswith("Lantern"))
+        del StoringNogon.docs[collateral]                                           # what such a delete took with it
         r, out = self.run_all(p)
-        self.assertIn(collateral, StoringHister.docs)                                # healed on the very next run
+        self.assertIn(collateral, StoringNogon.docs)                                # healed on the very next run
         self.assertEqual((p.missing, p.restored), (0, 1))
 
     def test_missing_counts_only_what_is_still_gone_after_the_re_push(self):
         p = self.reconciling()
         self.run_all(p)
-        lost = sorted(StoringHister.docs)[:3]
+        lost = sorted(StoringNogon.docs)[:3]
         for url in lost:
-            del StoringHister.docs[url]
+            del StoringNogon.docs[url]
         p.reconciled = None
-        StoringHister.add_status = 503                                             # Hister takes the check but not the adds
-        self.addCleanup(setattr, StoringHister, "add_status", 0)
+        StoringNogon.add_status = 503                                             # Nogon takes the check but not the adds
+        self.addCleanup(setattr, StoringNogon, "add_status", 0)
         r, out = self.run_all(p)
         self.assertFalse(r["complete"])
         self.assertEqual((p.missing, p.restored), (3, 0))                          # all three are still gone: a warning may fire
         self.assertEqual((p.status()["missing"], p.status()["restored"]), (3, 0))
-        StoringHister.add_status = 0
+        StoringNogon.add_status = 0
         r, out = self.run_all(p)                                                   # the next sync sends them (not due: no new check)
         self.assertTrue(r["complete"])
         self.assertEqual((p.missing, p.restored), (0, 3))                          # now it is 0, and the history says 3
-        self.assertTrue(set(lost) <= set(StoringHister.docs))
+        self.assertTrue(set(lost) <= set(StoringNogon.docs))
         r, out = self.run_all(p)                                                   # nothing changes until the next reconcile
         self.assertEqual((p.missing, p.restored), (0, 3))
         p.reconciled -= 24 * 3600 + 1
@@ -2350,8 +2397,8 @@ class PushTest(unittest.TestCase):
     def test_a_note_that_left_the_vault_is_not_missing(self):
         p = self.reconciling()
         self.run_all(p)
-        gone_url = sorted(StoringHister.docs)[0]
-        del StoringHister.docs[gone_url]
+        gone_url = sorted(StoringNogon.docs)[0]
+        del StoringNogon.docs[gone_url]
         v = kura.state.vault
         stays = [n for n in kura.pages.visible(v) if api.note_url("https://kura.test", n) != gone_url]
         p.reconciled = None
@@ -2359,7 +2406,7 @@ class PushTest(unittest.TestCase):
             p.run([(v, stays, v.head)], [])                                        # the note is no longer in the vault
         self.assertEqual((p.missing, p.restored), (0, 0))                          # nothing to restore, so nothing missing
 
-    def test_the_check_runs_at_start_and_a_healthy_hister_costs_nothing_more(self):
+    def test_the_check_runs_at_start_and_a_healthy_nogon_costs_nothing_more(self):
         p = self.reconciling()
         self.run_all(p)
         fresh = type(p)(p.h.api, p.db.execute("PRAGMA database_list").fetchone()[2], "personal", "https://kura.test")
@@ -2369,47 +2416,47 @@ class PushTest(unittest.TestCase):
         self.assertEqual((fresh.missing, r["pushed"]), (0, 0))
         self.assertIn("reconcile: 0 missing (4 checked)", out)
 
-    def test_a_hister_that_cannot_say_stops_the_check_and_re_sends_nothing(self):
+    def test_a_nogon_that_cannot_say_stops_the_check_and_re_sends_nothing(self):
         p = self.reconciling()
         self.run_all(p)
-        lost = sorted(StoringHister.docs)[0]
-        del StoringHister.docs[lost]
+        lost = sorted(StoringNogon.docs)[0]
+        del StoringNogon.docs[lost]
         for status in (401, 403, 429, 503):
             p.reconciled = None
-            StoringHister.document_status = status
-            StoringHister.calls.clear()
+            StoringNogon.document_status = status
+            StoringNogon.calls.clear()
             r, _ = self.run_all(p)
             self.assertFalse(r["complete"], status)
             self.assertTrue(p.pending and p.due(), status)                        # asked again at the next sync
-            self.assertEqual(len([c for c in StoringHister.calls if c[0] == "HEAD"]), 1, status)   # one call, then stop
+            self.assertEqual(len([c for c in StoringNogon.calls if c[0] == "HEAD"]), 1, status)   # one call, then stop
             self.assertEqual(len(p.rows()), 4, status)                            # no row forgotten on a guess
             self.assertEqual(p.h.error[:8], "HTTP %d" % status, status)
-        StoringHister.document_status = 0
+        StoringNogon.document_status = 0
         r, _ = self.run_all(p)
-        self.assertEqual((r["complete"], r["pushed"], p.missing, p.restored), (True, 1, 0, 1))   # and it heals once Hister answers
-        self.assertIn(lost, StoringHister.docs)
+        self.assertEqual((r["complete"], r["pushed"], p.missing, p.restored), (True, 1, 0, 1))   # and it heals once Nogon answers
+        self.assertIn(lost, StoringNogon.docs)
 
     def test_without_head_the_check_asks_with_get(self):
         p = self.reconciling()
         self.run_all(p)
-        StoringHister.head = False
-        lost = sorted(StoringHister.docs)[0]
-        del StoringHister.docs[lost]
+        StoringNogon.head = False
+        lost = sorted(StoringNogon.docs)[0]
+        del StoringNogon.docs[lost]
         p.reconciled = None
-        StoringHister.calls.clear()
+        StoringNogon.calls.clear()
         r, _ = self.run_all(p)
         self.assertEqual((p.missing, p.restored, r["pushed"]), (0, 1, 1))
-        self.assertEqual(sorted({c[0] for c in StoringHister.calls if c[1] == "/api/document"}), ["GET", "HEAD"])
+        self.assertEqual(sorted({c[0] for c in StoringNogon.calls if c[1] == "/api/document"}), ["GET", "HEAD"])
         self.assertFalse(p.h.head_ok)                                             # asked with GET from then on
-        self.assertIn(lost, StoringHister.docs)
+        self.assertIn(lost, StoringNogon.docs)
 
     def test_the_owner_token_goes_on_every_call_when_a_file_is_set(self):
         secret = "tok-7f3a9c0d51e24b86"
-        tf = os.path.join(TMP, "hister-token")
+        tf = os.path.join(TMP, "nogon-token")
         with open(tf, "w") as f:
             f.write(secret + "\n")
         os.chmod(tf, 0o600)
-        p = self.hister_with(tf)
+        p = self.nogon_with(tf)
         err = io.StringIO()
         with contextlib.redirect_stdout(err), contextlib.redirect_stderr(err):
             r = p.run_once(kura.state.vault, self.notes)
@@ -2418,74 +2465,74 @@ class PushTest(unittest.TestCase):
                 f.write("tok-new-0000\n")
             p.h.delete("https://kura.test/n/gone2")
         self.assertEqual(r["pushed"], 4)
-        adds_and_deletes = [c[0] for c in FakeHister.calls]
+        adds_and_deletes = [c[0] for c in FakeNogon.calls]
         self.assertEqual(adds_and_deletes.count("/api/add"), 4)
-        self.assertEqual(FakeHister.tokens, [secret] * 5 + ["tok-new-0000"])      # four adds, a delete, then the new token
-        self.assertTrue(all(o == "hister://" for _, o, _ in FakeHister.calls))
+        self.assertEqual(FakeNogon.tokens, [secret] * 5 + ["tok-new-0000"])      # four adds, a delete, then the new token
+        self.assertTrue(all(o == "nogon://" for _, o, _ in FakeNogon.calls))
         out = err.getvalue() + json.dumps(p.status())                               # never in a log or in the status
         self.assertNotIn(secret, out)
         self.assertNotIn("tok-new", out)
-        self.assertNotIn(secret, json.dumps(FakeHister.calls))                     # nor in a body or a URL
+        self.assertNotIn(secret, json.dumps(FakeNogon.calls))                     # nor in a body or a URL
 
     def test_no_token_file_sends_no_token(self):
-        p = self.hister_with("")
+        p = self.nogon_with("")
         p.run_once(kura.state.vault, self.notes)
         p.h.delete("https://kura.test/n/gone")
-        self.assertEqual(len(FakeHister.tokens), 5)
-        self.assertEqual(set(FakeHister.tokens), {None})
+        self.assertEqual(len(FakeNogon.tokens), 5)
+        self.assertEqual(set(FakeNogon.tokens), {None})
 
     def test_a_token_file_that_is_missing_or_empty_stops_the_call(self):
         for content in (None, "", "two words\n"):
-            tf = os.path.join(TMP, "hister-token-bad")
+            tf = os.path.join(TMP, "nogon-token-bad")
             if content is None:
                 if os.path.exists(tf):
                     os.remove(tf)
             else:
                 with open(tf, "w") as f:
                     f.write(content)
-            p = self.hister_with(tf)
+            p = self.nogon_with(tf)
             with contextlib.redirect_stdout(io.StringIO()):
                 r = p.run_once(kura.state.vault, self.notes)
-            self.assertEqual(FakeHister.calls, [], content)                      # fail closed: nothing goes out
+            self.assertEqual(FakeNogon.calls, [], content)                      # fail closed: nothing goes out
             self.assertFalse(r["complete"], content)                             # and the next sync tries again
             self.assertTrue(p.pending, content)
             self.assertIn("KURA_NOGON_TOKEN_FILE", p.status()["error"])
 
     def test_the_token_does_not_follow_a_redirect(self):
-        tf = os.path.join(TMP, "hister-token")
+        tf = os.path.join(TMP, "nogon-token")
         with open(tf, "w") as f:
             f.write("tok-redirect-1\n")
-        p = self.hister_with(tf)
-        FakeHister.redirect = True
-        self.addCleanup(setattr, FakeHister, "redirect", False)
+        p = self.nogon_with(tf)
+        FakeNogon.redirect = True
+        self.addCleanup(setattr, FakeNogon, "redirect", False)
         self.assertFalse(p.h.add({"url": "https://kura.test/n/x"}))
-        self.assertEqual(len(FakeHister.tokens), 1)                                # one call; the 302 was not followed
+        self.assertEqual(len(FakeNogon.tokens), 1)                                # one call; the 302 was not followed
         self.assertTrue(p.h.error.startswith("HTTP 302"))
 
     def test_push_then_nothing(self):
         r = self.p.run_once(kura.state.vault, self.notes)
         self.assertEqual((r["pushed"], r["deleted"], r["complete"]), (4, 0, True))
-        adds = [b for path, origin, b in FakeHister.calls if path == "/api/add"]
-        self.assertTrue(all(o == "hister://" for _, o, _ in FakeHister.calls))
+        adds = [b for path, origin, b in FakeNogon.calls if path == "/api/add"]
+        self.assertTrue(all(o == "nogon://" for _, o, _ in FakeNogon.calls))
         lantern = next(b for b in adds if b["title"] == "Lantern")
         self.assertEqual(lantern["url"], "https://kura.test/n/Projects/Lantern")      # a card note -> its Kura page
         self.assertEqual(lantern["label"], "vault")
-        meta = lantern["metadata"]                    # Hister's convention: source + vault_* keys
+        meta = lantern["metadata"]                    # Nogon's convention: source + vault_* keys
         self.assertEqual((meta["source"], meta["vault_card"]), ("vault", "lantern"))
         self.assertEqual(meta["vault_path"], "personal/Projects/Lantern.md")
         self.assertIs(meta["vault_published"], True)                    # publish: true
         self.assertTrue(meta["ignore_skip_rules"])
-        self.assertFalse({"path", "card", "published"} & set(meta))    # Hister's own `published` is a date
+        self.assertFalse({"path", "card", "published"} & set(meta))    # Nogon's own `published` is a date
         self.assertNotIn("<script", lantern["html"])
         self.assertNotIn("---", lantern["text"][:3])
-        FakeHister.calls = []
+        FakeNogon.calls = []
         r = self.p.run_once(kura.state.vault, self.notes)
-        self.assertEqual((r["pushed"], FakeHister.calls), (0, []))
+        self.assertEqual((r["pushed"], FakeNogon.calls), (0, []))
 
     def test_new_doc_version_resends_every_note_once(self):
         import push
         self.p.run_once(kura.state.vault, self.notes)
-        FakeHister.calls = []
+        FakeNogon.calls = []
         old = push.DOC_V
         try:
             push.DOC_V = old + 1
@@ -2493,49 +2540,50 @@ class PushTest(unittest.TestCase):
             self.assertEqual(self.p.run_once(kura.state.vault, self.notes)["pushed"], 0)
         finally:
             push.DOC_V = old
-        self.assertFalse([c for c in FakeHister.calls if c[0] == "/api/delete"])    # re-sent in place, same URLs
+        self.assertFalse([c for c in FakeNogon.calls if c[0] == "/api/delete"])    # re-sent in place, same URLs
 
     def test_moved_url_and_deleted_note(self):
         self.p.run_once(kura.state.vault, self.notes)
         self.p.save_row("Projects/Lantern.md", "https://konbini.test/p/lantern", "old", "ok")   # a row seeded earlier
         self.p.save_row("Gone.md", "https://kura.test/n/Gone", "x", "ok")
-        FakeHister.calls = []
+        FakeNogon.calls = []
         r = self.p.run_once(kura.state.vault, self.notes)
-        paths = [(path, b.get("url") or b.get("query")) for path, _, b in FakeHister.calls]
+        paths = [(path, b.get("url") or b.get("query")) for path, _, b in FakeNogon.calls]
         self.assertIn(("/api/delete", 'url:"https://konbini.test/p/lantern"'), paths)
         self.assertIn(("/api/add", "https://kura.test/n/Projects/Lantern"), paths)
         self.assertIn(("/api/delete", 'url:"https://kura.test/n/Gone"'), paths)
         self.assertEqual((r["pushed"], r["deleted"]), (1, 2))
         self.assertNotIn("Gone.md", self.p.rows())
 
-    def test_unreachable_hister_retries(self):
+    def test_unreachable_nogon_retries(self):
         import push
         p = push.Push("http://127.0.0.1:9", self.db + "-down", "personal", "https://kura.test")
         r = p.run_once(kura.state.vault, self.notes)
         self.assertFalse(r["complete"])
         self.assertTrue(p.pending)
         self.assertEqual(p.rows(), {})
+        self.assertTrue(p.h.error.startswith("nogon unreachable: "), p.h.error)
 
 
 class SharedVaultTest(unittest.TestCase):
     """A vault marked +shared in KURA_VAULTS is treated like the default vault at its /v/<name>/ addresses: stored on
-    devices, external links, its own feed, pushed to Hister. It still gets no Niwa or Konbini links (those rooms read
+    devices, external links, its own feed, pushed to Nogon. It still gets no Niwa or Konbini links (those rooms read
     the default vault only), and a client that never sends `vault` still sees the default vault alone. An unflagged
     vault next to it stays private."""
 
     @classmethod
     def setUpClass(cls):
         import push
-        cls.hister = kura.ThreadingHTTPServer(("127.0.0.1", 0), FakeHister)
-        threading.Thread(target=cls.hister.serve_forever, daemon=True).start()
-        FakeHister.calls = []
+        cls.nogon = kura.ThreadingHTTPServer(("127.0.0.1", 0), FakeNogon)
+        threading.Thread(target=cls.nogon.serve_forever, daemon=True).start()
+        FakeNogon.calls = []
         env = {"KURA_VAULTS": "personal=%s#personal, work:Work Notes=%s#work, team+shared:Team=%s#team" % (REPO, REPO, REPO)}
         st = kura.State.__new__(kura.State)
         st.sites, st.sources = sites.build(env, "", REPO, "personal", "", "", "token")
         st.default, st.by_name = st.sites[0], {x.name: x for x in st.sites}
         st.index, st.loop_error = search.Index(), None
         cls.db = os.path.join(TMP, "push-shared.sqlite3")
-        st.push = push.Push("http://127.0.0.1:%d" % cls.hister.server_address[1], cls.db, "personal", "https://kura.test")
+        st.push = push.Push("http://127.0.0.1:%d" % cls.nogon.server_address[1], cls.db, "personal", "https://kura.test")
         cls.saved = kura.state, kura.shell.SITES
         kura.state, kura.shell.SITES = st, st.sites
         st.sync()
@@ -2544,7 +2592,7 @@ class SharedVaultTest(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         kura.state, kura.shell.SITES = cls.saved
-        cls.hister.shutdown()
+        cls.nogon.shutdown()
 
     def test_flags(self):
         team, work = self.st.by_name["team"], self.st.by_name["work"]
@@ -2664,7 +2712,7 @@ class SharedVaultTest(unittest.TestCase):
         self.assertFalse(any(r.search("/v/work/a/wpic.png") for r in asset))
 
     def test_push_sends_shared_and_withdraws_when_private(self):
-        adds = {b["url"]: b for path, _, b in FakeHister.calls if path == "/api/add"}
+        adds = {b["url"]: b for path, _, b in FakeNogon.calls if path == "/api/add"}
         self.assertIn("https://kura.test/n/Projects/Lantern", adds)
         doc = adds["https://kura.test/v/team/n/Guides/Onboarding"]
         self.assertEqual((doc["label"], doc["metadata"]["source"], doc["metadata"]["vault_path"]),
@@ -2672,24 +2720,24 @@ class SharedVaultTest(unittest.TestCase):
         self.assertTrue(doc["metadata"]["ignore_skip_rules"])
         self.assertIn('href="https://kura.test/v/team/n/Lantern"', doc["html"])
         self.assertFalse([u for u in adds if "/v/work/" in u])
-        self.assertNotIn("Zebrafish", json.dumps(FakeHister.calls))
+        self.assertNotIn("Zebrafish", json.dumps(FakeNogon.calls))
         self.assertEqual(len(adds), 4 + 3)
         r = self.st.push.last
         self.assertEqual((r["pushed"], r["complete"], self.st.push.pending), (7, True, False))
-        FakeHister.calls = []
+        FakeNogon.calls = []
         self.st.push.run([(self.st.default, kura.pages.visible(self.st.default), self.st.default.head)], [])
-        gone = sorted(b["query"] for path, _, b in FakeHister.calls if path == "/api/delete")
-        self.assertEqual(len(gone), 3)                                     # team made private: its documents leave Hister
+        gone = sorted(b["query"] for path, _, b in FakeNogon.calls if path == "/api/delete")
+        self.assertEqual(len(gone), 3)                                     # team made private: its documents leave Nogon
         self.assertTrue(all("/v/team/n/" in q for q in gone))
         self.assertFalse([k for k in self.st.push.rows() if k.startswith("/v/")])
         self.assertEqual(len(self.st.push.rows()), 4)                      # the default vault's rows are untouched
         self.st.push.save_row("/v/gone/X.md", "https://kura.test/v/gone/n/X", "x", "ok")
-        FakeHister.refuse = True
+        FakeNogon.refuse = True
         try:
             r = self.st.push.run([(self.st.default, kura.pages.visible(self.st.default), self.st.default.head)], [])
         finally:
-            FakeHister.refuse = False
-        self.assertIn("/v/gone/X.md", self.st.push.rows())                # Hister said no: kept, and tried again
+            FakeNogon.refuse = False
+        self.assertIn("/v/gone/X.md", self.st.push.rows())                # Nogon said no: kept, and tried again
         self.assertEqual((r["complete"], self.st.push.pending), (False, True))
         self.st.push.run([(self.st.default, kura.pages.visible(self.st.default), self.st.default.head)], [])
         self.assertNotIn("/v/gone/X.md", self.st.push.rows())

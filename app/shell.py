@@ -10,7 +10,7 @@ import hashlib
 import os
 import threading
 
-from vaultkit import histerauth
+from vaultkit import nogonauth
 from vaultkit import shell as house
 from vaultkit.shell import OFFLINE_PIN, e, prefs  # noqa: F401  (kura.py and pages.py use them from here)
 
@@ -35,7 +35,7 @@ def sites():
 COUNTS = lambda: {}                 # kura.py: {vault name: notes}, for the vault switch
 ROOM = "kura"
 house.APP_PREFS = {"previewPane": {"type": "bool", "cookie": True}}      # follows the person (docs/contracts/prefs.md)
-SIGNIN = False                      # kura.py: KURA_AUTH=hister, so every page carries the machiya-signin meta
+SIGNIN = False                      # kura.py: KURA_AUTH=nogon, so every page carries the machiya-signin meta
 
 
 def default_site():
@@ -227,12 +227,12 @@ def page(ctx, site, what, body, current="", head=""):
     site = site or default_site()
     vault = site.title if site and not site.default else ""
     title = house.title(ROOM, " · ".join(x for x in (what, vault) if x))
-    meta = histerauth.signin_meta("/signout") if SIGNIN else ""
+    meta = nogonauth.signin_meta("/signout") if SIGNIN else ""
     if getattr(ctx, "banner", False):               # sign-in is down and the Tailscale fallback let this request in
         start = body.find("<main")
         end = body.find(">", start) + 1 if start >= 0 else 0
         if end:                                     # right after the first <main …> tag
-            body = body[:end] + histerauth.banner_html() + body[end:]
+            body = body[:end] + nogonauth.banner_html() + body[end:]
     return house.page(ctx, ROOM, title, body + footer(site), tabs(site), current, links=rooms(), head=head + meta + feed_link(site),
                       prefs_url=getattr(view, "prefs_url", ""), who=getattr(view, "who", ""),
                       stylesheets=[static_url("kura.css")], scripts=[static_url("kura.js")], icons=ICON)
@@ -243,7 +243,7 @@ def message(ctx, title, text, site=None, actions=()):
 
 
 def signed_out(ctx):
-    """Where /signout lands (hister mode, before the gate): no notes, no vault switch, nothing to name to a stranger."""
+    """Where /signout lands (nogon mode, before the gate): no notes, no vault switch, nothing to name to a stranger."""
     body = house.message("Signed Out", "You're signed out of every room.", [("/", "Sign In Again")])
     return house.page(ctx, ROOM, house.title(ROOM, "Signed Out"), house.header(ROOM, [], "", {}, settings=False) + body,
                       links={}, manifest=False)
@@ -264,7 +264,7 @@ def preview_pane(ctx):
 def settings(ctx, version, status_text, vaultkit, account="", prefs_state="standalone", who=""):
     """vaultkit's Settings order (docs/ui.md; settings_page sorts them): Appearance, Kura's Reading (Preview Pane, and
     this device's Obsidian Vault and Offline Copies: a lone This Device row folds in here), Rooms, Account, About.
-    `prefs_state`: where the Appearance choices are kept (histerauth.prefs_state, "room" for Kura's own store, else "standalone"); `who`: the
+    `prefs_state`: where the Appearance choices are kept (nogonauth.prefs_state, "room" for Kura's own store, else "standalone"); `who`: the
     signed-in name for its line. `account`: the principal's name when this request came with a sign-in session; it gets
     a Sign Out button."""
     obsidian = house.text_field("Obsidian Vault", "obsidianVault", "", "my-vault").replace(   # not in APP_PREFS: stays

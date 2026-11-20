@@ -34,7 +34,7 @@ vault but the default without `+shared`) stays out of the answer.
   re-vendor with `tools/vendor-vaultkit <tag>`.
 - The API is a contract shared with other apps. Don't change a field, a parameter or the shape of `url`
   (`<base>/n/<slug>`) without changing `docs/contracts/kura-api.md` in the Machiya repository first.
-- Kura never writes to the vault, and a note from a private vault never reaches Hister, an AI engine, a feed, an
+- Kura never writes to the vault, and a note from a private vault never reaches Nogon, an AI engine, a feed, an
   offline cache or an export. A vault is private unless `KURA_VAULTS` marks it `+shared`. A client that never sends
   `vault` gets the default vault only.
 - Keep personal details out of the repo: hostnames, network names, names, emails, tokens. Say "the user".

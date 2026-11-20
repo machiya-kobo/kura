@@ -8,7 +8,7 @@ labels: bug
 What you did, what you expected, and what you saw instead.
 
 **Where**
-- Part: (reader, search, API, offline reading, Hister push, install)
+- Part: (reader, search, API, offline reading, Nogon push, install)
 - Kura version: (Settings → About, or `/api/status`)
 - How you run it: (Docker, native; the OS; behind `tailscale serve` or not)
 - Browser, if it's a page:

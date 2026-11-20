@@ -31,25 +31,25 @@ From the Quickstart's venv, that's `cd app && ../.venv/bin/python -m vaultkit.id
 Kura's identity settings: `MACHIYA_IDENTITY_FILE`, `KURA_SIGNIN`, `KURA_AUTH_HEADER`, `KURA_BIND_BEHIND_PROXY`,
 `KURA_ACCEPT_APP_CAPS`, `KURA_TRUSTED_PROXIES` and `KURA_PUBLIC_URL`.
 
-## Hister's users as the sign-in
+## Nogon's users as the sign-in
 
-`KURA_AUTH=hister` makes a Hister account the sign-in. It's off unless you set it, and it doesn't combine with the
+`KURA_AUTH=nogon` makes a Nogon account the sign-in. It's off unless you set it, and it doesn't combine with the
 identity file.
 
-- Kura asks Machiya's sign-in helper ([hister-login](https://github.com/machiya-kobo/machiya/blob/main/docs/services/hister-login.md)) whether you're signed in to Hister. One sign-in covers Hister and
+- Kura asks Machiya's sign-in helper ([nogon-login](https://github.com/machiya-kobo/machiya/blob/main/docs/services/nogon-login.md)) whether you're signed in to Nogon. One sign-in covers Nogon and
   every app, and signing out anywhere ends it.
 - Signed out, a page goes to the helper's sign-in and an API call gets `401 {"error": "sign in", "signin": …}`.
-- A Hister account that isn't in `KURA_NOGON_USERS` gets 403.
-- With the helper or Hister unreachable, every page and call is a 503 (`KURA_AUTH_FALLBACK=none`, the default). With
+- A Nogon account that isn't in `KURA_NOGON_USERS` gets 403.
+- With the helper or Nogon unreachable, every page and call is a 503 (`KURA_AUTH_FALLBACK=none`, the default). With
   `KURA_AUTH_FALLBACK=tailscale`, a Tailscale login listed in `KURA_USERS` gets in instead, with a banner saying sign-in is
   unavailable. That works only while nobody answers: a signed-out visitor still goes to the sign-in, and a login that
   isn't listed gets 403.
 - Each app keeps a host-only cookie of its own, from a one-time code the helper hands over. (The shared cookie is on
   its way out.)
 - A caller that isn't a browser sends a room token (`Authorization: Bearer mht_…`, minted on the helper, good only for
-  the apps it names) in place of Hister's own token.
+  the apps it names) in place of Nogon's own token.
 
-See [Machiya's identity guide](https://github.com/machiya-kobo/machiya/blob/main/docs/identity.md#hister-sign-in-authhister).
+See [Machiya's identity guide](https://github.com/machiya-kobo/machiya/blob/main/docs/identity.md#nogon-sign-in-authnogon).
 
 ## Always open
 
