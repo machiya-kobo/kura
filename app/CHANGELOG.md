@@ -13,7 +13,7 @@ show the running version.
 
 ## 0.16.1
 
-- vaultkit 0.38.0 → 0.40.0: an extra room in the Rooms menu can say what it is (`MACHIYA_EXTRA_ROOMS`' sixth field; Techō shows "agents", owner 2026-11-20).
+- vaultkit 0.38.0 → 0.40.0: an extra room in the Rooms menu can say what it is (`MACHIYA_EXTRA_ROOMS`' sixth field, e.g. "agents", owner 2026-11-20).
 
 ## 0.16.0
 
