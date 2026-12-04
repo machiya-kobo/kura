@@ -128,6 +128,10 @@ function mermaidDiagrams(root = document) {
         const div = document.createElement("div");
         div.className = "mermaid-diagram";
         div.innerHTML = svg;
+        div.tabIndex = 0;                                                      // Enter or a click opens it full size
+        div.setAttribute("role", "button");
+        div.setAttribute("aria-label", "Open the diagram full size");
+        div.title = "Open full size";
         pre.replaceWith(div);
       } catch (err) {
         pre.title = "Couldn't draw this diagram";
@@ -135,9 +139,112 @@ function mermaidDiagrams(root = document) {
         document.querySelectorAll("#dmmd-" + n).forEach((x) => x.remove());   // mermaid's error box
       }
     }
+    fitDiagrams();
   });
 }
+
+// A diagram is drawn to fit its box, but never below 60% of its own size (kura.css, from --mmd-w); past that it scrolls
+// sideways. On a note page wider than a phone, a diagram wider than the reading column takes the window's width, from
+// gutter to gutter, and sits centred in it; one that fits the column stays as it is. The preview pane keeps diagrams in
+// its own column.
+function fitDiagrams() {
+  const bs = getComputedStyle(document.body);
+  const left = parseFloat(bs.paddingLeft) || 0, right = parseFloat(bs.paddingRight) || 0;
+  const wide = matchMedia("(min-width: 761px)").matches;
+  for (const div of document.querySelectorAll(".mermaid-diagram")) {
+    const w = div.querySelector("svg")?.viewBox.baseVal?.width || 0;
+    div.style.setProperty("--mmd-w", w + "px");
+    div.classList.remove("wide");
+    div.style.width = div.style.marginLeft = "";
+    if (!wide || !w || div.closest(".kpreview") || w <= div.clientWidth + 1) continue;
+    div.classList.add("wide");
+    div.style.marginLeft = (left - div.getBoundingClientRect().left) + "px";
+    div.style.width = (document.documentElement.clientWidth - left - right) + "px";
+  }
+}
+let fitting = 0;
+addEventListener("resize", () => {
+  cancelAnimationFrame(fitting);
+  fitting = requestAnimationFrame(fitDiagrams);
+});
 mermaidDiagrams();
+
+// A click, a tap or Enter on a diagram opens it full size in a dialog over the page: the drawing at its own size, scrolled
+// with the wheel, a finger, the arrow keys or by dragging; Esc, ✕ or a click outside it closes it. The copy gets its own
+// ids (mermaid's <style> and arrowheads refer to the drawing by id), so the page never has two elements with one id.
+(function diagramViewer() {
+  let dialog = null, stage = null, opener = null, drag = null;
+  function build() {
+    dialog = document.createElement("dialog");
+    dialog.className = "mermaid-full";
+    dialog.setAttribute("aria-label", "Diagram");
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "mmd-close";
+    close.setAttribute("aria-label", "Close");
+    close.textContent = "✕";
+    close.addEventListener("click", () => dialog.close());
+    stage = document.createElement("div");
+    stage.className = "mmd-stage";
+    stage.tabIndex = 0;                                                    // the arrow keys scroll it
+    dialog.append(close, stage);
+    dialog.addEventListener("click", (ev) => {
+      if (drag && drag.moved) return;                                     // the end of a drag, not a click
+      if (ev.target === dialog || ev.target === stage) dialog.close();    // the backdrop, or the space around the drawing
+    });
+    dialog.addEventListener("close", () => {
+      stage.replaceChildren();
+      if (opener && opener.isConnected) opener.focus();
+      opener = null;
+    });
+    stage.addEventListener("pointerdown", (ev) => {                       // a mouse drags the drawing around
+      if (ev.pointerType !== "mouse" || ev.button !== 0) return;
+      drag = {x: ev.clientX, y: ev.clientY, left: stage.scrollLeft, top: stage.scrollTop, moved: false};
+    });
+    stage.addEventListener("pointermove", (ev) => {
+      if (!drag) return;
+      const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
+      if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 5) return;
+      if (!drag.moved) { drag.moved = true; stage.classList.add("dragging"); stage.setPointerCapture(ev.pointerId); }
+      stage.scrollLeft = drag.left - dx;
+      stage.scrollTop = drag.top - dy;
+    });
+    const stop = () => { stage.classList.remove("dragging"); setTimeout(() => { drag = null; }); };
+    stage.addEventListener("pointerup", stop);
+    stage.addEventListener("pointercancel", stop);
+    document.body.append(dialog);
+  }
+  function open(div) {
+    const svg = div.querySelector("svg");
+    if (!svg) return;
+    if (!dialog) build();
+    const id = svg.id;
+    const copy = id ? svg.outerHTML.replace(new RegExp(id + "(?![0-9])", "g"), id + "-full") : svg.outerHTML;
+    stage.innerHTML = copy;                                               // mermaid's own (strict) output, as on the page
+    const big = stage.querySelector("svg"), box = big.viewBox.baseVal;
+    if (box && box.width) {
+      big.setAttribute("width", box.width);
+      big.setAttribute("height", box.height);
+    }
+    big.style.maxWidth = "none";
+    opener = div;
+    dialog.showModal();
+    stage.scrollTo(0, 0);
+    stage.focus({preventScroll: true});
+  }
+  document.addEventListener("click", (ev) => {
+    const div = ev.target.closest(".mermaid-diagram");
+    if (!div || ev.target.closest("a") || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+    if (String(getSelection() || "")) return;                            // selecting a label's text
+    open(div);
+  });
+  document.addEventListener("keydown", (ev) => {
+    const div = ev.target.closest?.(".mermaid-diagram");
+    if (!div || ev.target !== div || (ev.key !== "Enter" && ev.key !== " ")) return;
+    ev.preventDefault();
+    open(div);
+  });
+})();
 
 // kura's reader: on wide screens a note link in the list (or inside the preview) loads that note into the preview
 // pane instead of leaving the page; "Open" (or a modifier click) opens it fully. ?p=<slug> keeps the choice on reload.

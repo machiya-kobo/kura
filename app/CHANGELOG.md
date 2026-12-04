@@ -4,6 +4,12 @@ Kura follows [Semantic Versioning](https://semver.org). Before 1.0, a new featur
 changed API field bumps the minor number; a fix or a wording change bumps the patch. `/api/status` and Settings → About
 show the running version.
 
+## 0.18.0
+
+- **Wide diagrams are readable.** A Mermaid diagram wider than the reading column now takes the window's width on a computer, centred, instead of shrinking to the column. On a phone it stays in the column and scrolls sideways; no diagram is drawn below 60% of its size. Narrow diagrams don't change.
+- Click or tap a diagram, or press Enter on it, to open it full size over the page. Scroll or drag to move around; Esc, ✕ or a click outside closes it.
+- The sample vault has a wide flowchart (Lantern festival kit) and a narrow one (Workshop bench layout).
+
 ## 0.17.0
 
 - **Hister is now Nogon, the last step** (owner, 2026-11-19; the rename's stage 3). Kura reads only the Nogon names: `KURA_NOGON_URL`, `KURA_NOGON_TOKEN_FILE`, `KURA_NOGON_USERS` and `KURA_AUTH=nogon`. An old `KURA_HISTER_*` name set on its own, or `KURA_AUTH=hister`, stops Kura at start with a message naming the new one; an old name beside its new one is ignored and said once.

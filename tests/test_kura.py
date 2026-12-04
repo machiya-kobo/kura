@@ -323,6 +323,77 @@ class ReaderTest(unittest.TestCase):
         self.assertIn("Paper lanterns", body)
 
 
+class DiagramTest(unittest.TestCase):
+    """Mermaid diagrams (v0.18): the page carries a diagram's source and kura.js draws it with the vendored library, under
+    the same CSP; a diagram wider than the column takes the window's width, and a click or Enter opens it full size."""
+    STATIC = os.path.join(HERE, "..", "app", "static")
+    SOURCE = ('```mermaid\n%%{init: {"themeVariables": {"fontSize": "17px"}}}%%\nflowchart LR\n'
+              '    A(["<b>Kettle</b><br/><i>boil</i>"]) --> B["Steep"] --> C["Pour"]\n```\n')
+
+    def read(self, name):
+        with open(os.path.join(self.STATIC, name)) as f:
+            return f.read()
+
+    def diagram_note(self):
+        import copy
+        g = kura.state.default
+        n = copy.copy(g.notes["Notes/Tea brewing.md"])
+        n.text += "\n" + self.SOURCE + "\n<details><summary>More</summary>After the diagram.</details>\n"
+        return g, n
+
+    def test_the_page_carries_the_source_and_never_a_drawing(self):
+        g, n = self.diagram_note()
+        body = pages.note_parts(g, n)[2]
+        self.assertIn('<pre><code class="language-mermaid">%%{init:', body)           # what kura.js looks for
+        self.assertIn("flowchart LR", body)
+        self.assertIn("--&gt;", body)                                                 # as text, escaped
+        self.assertIn("<details>", body)                                              # what follows still renders
+        for bad in ("<script", "<svg", "<dialog", "mermaid-diagram"):                 # drawn on the client only
+            self.assertNotIn(bad, body)
+        clean = api.sanitize(g.render(n, "", False, mode="all", prefix=g.prefix), "https://kura.example.com")
+        self.assertIn('<code class="language-mermaid">', clean)                       # /api/note's clients see it too
+
+    def test_the_csp_still_allows_no_inline_script(self):
+        status, headers, body = fetch("/n/Notes/Tea%20brewing")
+        self.assertEqual(status, 200)
+        csp = dict(p.strip().split(" ", 1) for p in headers["Content-Security-Policy"].split(";") if p.strip())
+        self.assertEqual(csp["script-src"], "'self'")                                 # no inline script, no eval
+        self.assertNotRegex(body, r"<script(?![^>]*\bsrc=)")                         # every script is a file
+        self.assertRegex(body, r'<script type="module" src="/static/kura\.js\?v=[0-9a-f]+">')
+
+    def test_the_script_keeps_strict_mode_and_opens_a_dialog(self):
+        js = self.read("kura.js")
+        self.assertIn('securityLevel: "strict"', js)                                  # no script or clicks from note text
+        self.assertIn('s.src = "/static/mermaid.min.js?v=" + MERMAID_V', js)         # the vendored copy, from this host
+        for bad in ("eval(", "new Function", "setAttribute(\"on", ".onclick", "unsafe-inline"):
+            self.assertNotIn(bad, js)
+        for want in ('div.tabIndex = 0', 'div.setAttribute("role", "button")', 'ev.key !== "Enter"',   # keyboard
+                     'document.createElement("dialog")', "dialog.showModal()", 'close.setAttribute("aria-label", "Close")',
+                     'div.classList.add("wide")', 'div.closest(".kpreview")', '"(min-width: 761px)"',
+                     'id + "-full"'):                                                 # the copy's own ids
+            self.assertIn(want, js)
+        css = self.read("kura.css")
+        for want in ("dialog.mermaid-full {", "dialog.mermaid-full::backdrop", ".mmd-stage svg { margin: auto; max-width: none; }",
+                     "min-width: calc(var(--mmd-w, 0px) * .6)", ".mmd-close {", "cursor: zoom-in"):
+            self.assertIn(want, css)
+        self.assertRegex(css, r"\.mmd-close \{[^}]*background: var\(--card\); color: var\(--menu-fg")   # ContrastTest's pair
+
+    def test_the_sample_vault_has_a_wide_and_a_narrow_diagram(self):
+        import copy
+        root = os.path.join(HERE, "..", "sample-vault", "personal")
+        g = kura.state.default
+        kinds = []
+        for rel in ("Projects/Lantern festival kit.md", "Notes/Workshop bench layout.md"):
+            with open(os.path.join(root, rel)) as f:
+                text = f.read().split("\n---\n", 1)[1]
+            n = copy.copy(g.notes["Notes/Tea brewing.md"])
+            n.text = text
+            body = pages.note_parts(g, n)[2]
+            self.assertEqual(body.count('<pre><code class="language-mermaid">'), 1, rel)
+            kinds.append(re.search(r"flowchart (LR|TD)", body).group(1))
+        self.assertEqual(kinds, ["LR", "TD"])                                         # a long row, and a small stack
+
+
 class ShellTest(unittest.TestCase):
     """Machiya's shared shell (vaultkit.shell, ui/): the room, settings, the service worker, pins and no-store."""
 

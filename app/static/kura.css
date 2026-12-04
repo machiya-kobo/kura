@@ -33,8 +33,29 @@ ul.garden-list .summary { margin: 3px 0 0; color: var(--muted); font-size: var(-
 .tended { color: var(--muted); font-size: var(--fs-xs); margin-left: 6px; }
 .more { font-size: var(--fs-xs); color: var(--muted); }
 .kcount { font-size: .6em; font-weight: 500; color: var(--muted); vertical-align: middle; margin-left: .3em; }
-.mermaid-diagram { margin: 1.2em 0; overflow-x: auto; text-align: center; }
-.mermaid-diagram svg { max-width: 100%; height: auto; }
+/* Mermaid (kura.js): a diagram fits its box but never drops below 60% of its own size (--mmd-w), and scrolls sideways
+   past that. On a note page wider than a phone, one wider than the column is .wide: kura.js gives it the window's width
+   from gutter to gutter, the drawing centred. A click or Enter opens it full size in dialog.mermaid-full. */
+.mermaid-diagram { margin: 1.2em 0; overflow-x: auto; text-align: center; cursor: zoom-in; border-radius: var(--r-m); }
+.mermaid-diagram svg { max-width: 100%; min-width: calc(var(--mmd-w, 0px) * .6); height: auto; }
+dialog.mermaid-full { width: calc(100vw - 2 * var(--gutter)); height: calc(100dvh - 2 * var(--gutter)); max-width: none;
+  max-height: none; margin: auto; padding: 0; overflow: hidden; border: 1px solid var(--line2); border-radius: var(--r-l);
+  background: var(--bg); color: var(--fg); box-shadow: var(--shadow-2); }
+dialog.mermaid-full::backdrop { background: rgb(0 0 0 / .6); }
+.mmd-stage { display: grid; width: 100%; height: 100%; overflow: auto; overscroll-behavior: contain; padding: var(--sp-6);
+  cursor: grab; }
+.mmd-stage:focus-visible { outline-offset: -4px; }
+.mmd-stage.dragging { cursor: grabbing; user-select: none; }
+.mmd-stage svg { margin: auto; max-width: none; }                       /* its own size; auto margins centre a small one */
+.mmd-close { position: absolute; top: var(--sp-2); right: var(--sp-2); z-index: 1; width: 40px; height: 40px;
+  border: 1px solid var(--line2); border-radius: var(--r-pill); background: var(--card); color: var(--menu-fg, var(--fg));
+  font-size: 18px; line-height: 1; cursor: pointer; box-shadow: var(--shadow-1); }
+.mmd-close:hover { border-color: var(--house); }
+@media (max-width: 760px) {
+  dialog.mermaid-full { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }   /* a phone: the whole screen */
+  .mmd-stage { padding: calc(56px + var(--sat)) calc(var(--sp-4) + var(--sar)) calc(var(--sp-4) + var(--sab)) calc(var(--sp-4) + var(--sal)); }
+  .mmd-close { top: calc(var(--sp-2) + var(--sat)); right: calc(var(--sp-2) + var(--sar)); }
+}
 
 /* ---- the vault switch: the current vault as a chip, a menu of every vault (shell.vault_switch) ------------- */
 .chip.private { --chip: var(--yellow); }                /* a work vault: yellow, so it never looks like a personal note */

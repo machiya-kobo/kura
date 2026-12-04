@@ -6,10 +6,10 @@ The vault folder is `personal/`, so set `*_REPO_SUBDIR=personal` (the reference 
 
 | Folder | What's in it |
 |---|---|
-| `Notes/` | 12 notes: published and unpublished, three growth stages (`seedling`, `budding`, `evergreen`), tables, callouts, task lists, code, backlinks. `Paper lanterns` is unpublished (Niwa shows links to it as plain text, Kura links it); search terms "bamboo" and "chochin" |
+| `Notes/` | 12 notes: published and unpublished, three growth stages (`seedling`, `budding`, `evergreen`), tables, callouts, task lists, code, a Mermaid diagram, backlinks. `Paper lanterns` is unpublished (Niwa shows links to it as plain text, Kura links it); search terms "bamboo" and "chochin" |
 | `Journal/` | two dated entries |
 | `MOC/` | `Crafts` and `Travel`, published maps of content |
-| `Projects/` | 10 cards: every board column (`backlog`, `ready`, `wip`, `blocked`, `done`, `archived`), `priority`, `next`, `waiting`, `dependsOn`, `due`, three streams (Lanterns, Kyoto 2027, Workshop) and two goals; `Lantern` is published in Niwa |
+| `Projects/` | 10 cards: every board column (`backlog`, `ready`, `wip`, `blocked`, `done`, `archived`), `priority`, `next`, `waiting`, `dependsOn`, `due`, three streams (Lanterns, Kyoto 2027, Workshop) and two goals; `Lantern` is published in Niwa, and `Lantern festival kit` has a wide flowchart |
 | `Inbox/` | one fresh capture |
 | `Templates/` | never indexed or served |
 
