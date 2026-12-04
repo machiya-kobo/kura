@@ -9,6 +9,7 @@ show the running version.
 - **Wide diagrams are readable.** A Mermaid diagram wider than the reading column now takes the window's width on a computer, centred, instead of shrinking to the column. On a phone it stays in the column and scrolls sideways; no diagram is drawn below 60% of its size. Narrow diagrams don't change.
 - Click or tap a diagram, or press Enter on it, to open it full size over the page. Scroll or drag to move around; Esc, ✕ or a click outside closes it.
 - The sample vault has a wide flowchart (Lantern festival kit) and a narrow one (Workshop bench layout).
+- The Python base image is re-pinned to its current digest (security fixes).
 
 ## 0.17.0
 
