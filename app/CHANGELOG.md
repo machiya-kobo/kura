@@ -4,6 +4,16 @@ Kura follows [Semantic Versioning](https://semver.org). Before 1.0, a new featur
 changed API field bumps the minor number; a fix or a wording change bumps the patch. `/api/status` and Settings → About
 show the running version.
 
+## 0.19.0
+
+- **Plainer pages.** A note that isn't published has no chip; a published one still says so ("View in Niwa", or "Published").
+- Before a vault's first sync, its pages say "Kura is starting. Try again in a minute." and the footer says "starting". The JSON API's errors don't change.
+- The empty search page lists the search operators alone: `"a phrase"` `-word` `word*` `title:` `tag:` `folder:` `vault:`.
+- The offline banner says it's a saved copy and how old, without "Check your network or VPN."
+- "Loose notes" is "Loose Notes", like the other headings, and its count is the notes it lists, not the whole vault.
+- A test keeps Kura's words and styles plain: no emoji, no marketing words, no "Powered by" line, no uppercase labels, animations or gradients in `kura.css`.
+- vaultkit 0.41.0 → 0.43.0: the footer's status dot shows only when the vault is stale or down; "Part of Machiya" links to the project's site when there's no house room; the person button opens Settings at its top, and the sheet's Cancel and Save clear iOS 26's blur.
+
 ## 0.18.0
 
 - **Wide diagrams are readable.** A Mermaid diagram wider than the reading column now takes the window's width on a computer, centred, instead of shrinking to the column. On a phone it stays in the column and scrolls sideways; no diagram is drawn below 60% of its size. Narrow diagrams don't change.
