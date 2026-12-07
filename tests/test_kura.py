@@ -324,6 +324,27 @@ class ReaderTest(unittest.TestCase):
         body = get("/n/Notes/Paper%20lanterns")[1]
         self.assertNotIn("Published", body)
 
+    def test_starting_pages_say_starting(self):
+        """Before a vault's first sync, the page and the footer say Kura is starting, not what it is doing inside;
+        the JSON API keeps its own error for API clients."""
+        for site, path, text in ((kura.state.default, "/n/Projects/Lantern", "Kura is starting. Try again in a minute."),
+                                 (kura.state.by_name["work"], "/v/work/n/Lantern", "This vault is starting. Try again in a minute.")):
+            site.ready = False
+            try:
+                status, body = get(path)
+                self.assertEqual(status, 503, path)
+                self.assertIn(text, body)
+                self.assertNotIn("cloning", body)
+                self.assertTrue(kura.footer_status(site)["text"].endswith("starting"))
+            finally:
+                site.ready = True
+        kura.state.default.ready = False
+        try:
+            status, body = get("/api/search?q=x")
+            self.assertEqual((status, json.loads(body)), (503, {"error": "Kura is still cloning the vault; try again shortly"}))
+        finally:
+            kura.state.default.ready = True
+
     def test_search_page(self):
         _, body = get("/search?q=bamboo")
         self.assertIn("Paper lanterns", body)

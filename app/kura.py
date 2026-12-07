@@ -278,7 +278,7 @@ def footer_status(site=None):
     site = site or state.default
     label = "" if site.default else (site.title + " · ")
     if not site.ready:
-        return {"text": label + "starting: cloning the vault", "state": "down"}
+        return {"text": label + "starting", "state": "down"}
     age = int(time.time()) - (site.synced_at or 0)
     when = "just now" if age < 60 else "%d min ago" % (age // 60) if age < 3600 else "%d h ago" % (age // 3600)
     count = state.index.counts.get(site.name, 0)
@@ -821,8 +821,7 @@ class Handler(BaseHTTPRequestHandler):
         if not state.default.ready:
             if path.startswith("/api/") or path == "/feed.xml":
                 return self.send_json(503, {"error": "Kura is still cloning the vault; try again shortly"})
-            return self.send(503, shell.message(ctx, "Starting", "Kura is still cloning the vault. Try again in a "
-                                                "minute."), headers=[("Retry-After", "30")])
+            return self.send(503, shell.message(ctx, "Starting", "Kura is starting. Try again in a minute."), headers=[("Retry-After", "30")])
         if path.startswith("/api/"):
             return self.api(path, query)
         if path == "/feed.xml":
@@ -840,8 +839,8 @@ class Handler(BaseHTTPRequestHandler):
             if site.default:                            # /v/<default>/n/X is /n/X
                 return self.send(301, "", "text/plain", headers=[("Location", local_path(quote(rest, safe="/") + ("?" + url.query if url.query else "")))])
             if not site.ready:
-                return self.send(503, shell.message(ctx, "Starting", "This vault is still being read. Try again in a "
-                                                    "minute.", site), headers=[("Retry-After", "30"), NO_STORE])
+                return self.send(503, shell.message(ctx, "Starting", "This vault is starting. Try again in a minute.",
+                                                    site), headers=[("Retry-After", "30"), NO_STORE])
         if site.name not in self.names:                # the default vault, not granted (a grant naming others only)
             return self.send(404, "not found\n", "text/plain", headers=[NO_STORE])
         return self.reader(site, rest, query, ctx)
