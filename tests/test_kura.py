@@ -349,6 +349,12 @@ class ReaderTest(unittest.TestCase):
         _, body = get("/search?q=bamboo")
         self.assertIn("Paper lanterns", body)
 
+    def test_empty_search_page_lists_the_operators_only(self):
+        body = get("/search")[1]
+        for op in ('"a phrase"', "-word", "word*", "title:", "tag:", "folder:", "vault:"):
+            self.assertIn("<code>%s</code>" % op, body)
+        self.assertNotIn("work too", body)
+
 
 class DiagramTest(unittest.TestCase):
     """Mermaid diagrams (v0.18): the page carries a diagram's source and kura.js draws it with the vendored library, under

@@ -336,9 +336,8 @@ def search(ctx, g, q, hits, total, error="", sel="", everywhere=False):
     searching = (q, everywhere, not q)                          # the pill is the field; the empty page focuses it
     if not q:
         return columns(ctx, g, "Search", "search", None,
-                       box + '<p class="muted">Titles and the full text of every note. <code>"a phrase"</code>, '
-                       '<code>-word</code>, <code>word*</code>, <code>title:</code>, <code>tag:</code>, '
-                       '<code>folder:</code> and <code>vault:</code> work too.</p>',
+                       box + '<p class="muted"><code>"a phrase"</code> <code>-word</code> <code>word*</code> '
+                       '<code>title:</code> <code>tag:</code> <code>folder:</code> <code>vault:</code></p>',
                        lambda n: (), [], sel, searching=searching)
     title_hits = [(x, n) for x in scope_sites for n in visible(x) if q.lower() in n.title.lower()][:20]
     seen = {(x.name, n.rel) for x, n in title_hits}
