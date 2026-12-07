@@ -349,6 +349,13 @@ class ReaderTest(unittest.TestCase):
         _, body = get("/search?q=bamboo")
         self.assertIn("Paper lanterns", body)
 
+    def test_offline_banner_says_what_it_shows(self):
+        """The banner says it's a saved copy and how old; no guesses about the reader's network."""
+        with open(os.path.join(HERE, "..", "app", "static", "kura.js")) as f:
+            js = f.read()
+        self.assertIn('"<span><b>Offline.</b> Showing a saved copy" + (when ? " from " + when : "") + ".</span>"', js)
+        self.assertNotIn("VPN", js)
+
     def test_empty_search_page_lists_the_operators_only(self):
         body = get("/search")[1]
         for op in ('"a phrase"', "-word", "word*", "title:", "tag:", "folder:", "vault:"):
