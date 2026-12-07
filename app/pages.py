@@ -300,8 +300,9 @@ def folder(ctx, g, path, sel=""):
     subs = "".join("<li>%s</li>" % fold_link(g, prefix + name, name, members)
                    for name, members in child_folders(g, notes, prefix) if name) if prefix else ""
     title = path.split("/")[-1].replace("-", " ") if path else "Loose Notes"
-    head = ('<p class="crumbs">%s</p><h2 class="ktitle">%s <span class="kcount">%d</span></h2>%s'
-            % (crumbs(g, prefix + "x"), e(title), len(notes),
+    count = len(notes) if prefix else len(direct)   # a folder counts its sub-folders' notes too, as in the sidebar; the
+    head = ('<p class="crumbs">%s</p><h2 class="ktitle">%s <span class="kcount">%d</span></h2>%s'   # root lists only its own
+            % (crumbs(g, prefix + "x"), e(title), count,
                ('<ul class="kfolds ksubs rows">%s</ul>' % subs) if subs else ""))
     return columns(ctx, g, title, "", path, head,
                    lambda n: (note_row(g, x, n, False) for x in direct), direct, sel)

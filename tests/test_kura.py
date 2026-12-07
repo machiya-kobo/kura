@@ -362,6 +362,16 @@ class ReaderTest(unittest.TestCase):
         self.assertIn("Loose Notes", body)
         self.assertNotIn("Loose notes", body)
 
+    def test_folder_counts_match_what_they_list(self):
+        """/f lists only the vault's loose notes, so its count is theirs, not the whole vault's; a folder's count takes in
+        its sub-folders' notes, the same number as its row in the sidebar."""
+        body = get("/v/work/f")[1]                       # the work vault: one loose note, one in Runbooks/
+        listed = body.split('<section class="klist">', 1)[1].split("</section>", 1)[0]
+        self.assertEqual(len(re.findall(r'<a class="kn[ "]', listed)), 1)
+        self.assertIn('Loose Notes <span class="kcount">1</span>', body)
+        body = get("/f/Notes")[1]
+        self.assertIn('Notes <span class="kcount">2</span>', body)                 # Paper lanterns, Tea brewing
+
     def test_empty_search_page_lists_the_operators_only(self):
         body = get("/search")[1]
         for op in ('"a phrase"', "-word", "word*", "title:", "tag:", "folder:", "vault:"):
