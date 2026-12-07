@@ -318,6 +318,12 @@ class ReaderTest(unittest.TestCase):
         self.assertIn("View Card in Konbini", body)
         self.assertNotIn("Niwa</span>", body)                   # no NIWA_URL: no sister link
 
+    def test_only_a_published_note_has_a_garden_chip(self):
+        """Unpublished is the default, so it gets no chip; a published note says so (no NIWA_URL here: no link)."""
+        self.assertIn('<span class="chip">Published</span>', get("/n/Projects/Lantern")[1])
+        body = get("/n/Notes/Paper%20lanterns")[1]
+        self.assertNotIn("Published", body)
+
     def test_search_page(self):
         _, body = get("/search?q=bamboo")
         self.assertIn("Paper lanterns", body)

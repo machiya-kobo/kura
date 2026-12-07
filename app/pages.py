@@ -215,8 +215,6 @@ def note_parts(g, n):
     elif n.published:
         chips.append(('<a class="chip link thing is-garden" href="%s/n/%s">View in Niwa</a>' % (e(shell.NIWA_URL), quote(n.slug)))
                      if shell.NIWA_URL else '<span class="chip">Published</span>')
-    else:
-        chips.append('<span class="chip">Not Published</span>')
     # shiori://save-links names a path, not a vault: Shiori reads it in the default vault
     if api.SHIORI_LINKS and g.default and api.external_links(g, n, api.PUBLIC_URL):
         chips.append('<a class="chip link thing" href="shiori://save-links?path=%s">Save Links in Shiori</a>' % e(quote(n.rel)))
