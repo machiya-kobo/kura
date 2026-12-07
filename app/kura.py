@@ -121,7 +121,7 @@ def need_trusted_proxies(what, bind, proxies):
     proxy. Refuses to start without KURA_TRUSTED_PROXIES there."""
     if not proxies and not identity.is_loopback(bind):
         raise SystemExit("kura: %s trusts Tailscale's login header, so on %r it needs KURA_TRUSTED_PROXIES, the proxy's "
-                         "address (like 10.210.4.2/32): KURA_BIND_BEHIND_PROXY can't tell the proxy from another "
+                         "address (like 192.0.2.10/32): KURA_BIND_BEHIND_PROXY can't tell the proxy from another "
                          "container on the same network. Or listen on 127.0.0.1 behind the proxy" % (what, bind))
 
 

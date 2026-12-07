@@ -13,7 +13,7 @@ Kura answers only to an IP address, `localhost`, `KURA_PUBLIC_URL`'s name and `K
 Listen on `127.0.0.1`, put `tailscale serve` in front, and list their Tailscale logins in `KURA_USERS`
 (`KURA_AUTH=tailscale`, the default; `*` = anyone, unset = nobody). Kura trusts the `Tailscale-User-Login` header that
 Serve sets, so nothing may reach Kura around Serve. On a non-loopback address, which a container needs, name the
-proxy's address in `KURA_TRUSTED_PROXIES` (like `10.210.4.2/32`): the header then counts only from there, and Kura
+proxy's address in `KURA_TRUSTED_PROXIES` (like `192.0.2.10/32`): the header then counts only from there, and Kura
 refuses to start without it.
 
 ## People, agents, sign-in and Shiori devices

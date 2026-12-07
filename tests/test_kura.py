@@ -692,7 +692,7 @@ class AuthTest(unittest.TestCase):
         r = self.run_kura({"KURA_USERS": "owner@test", "KURA_BIND": "0.0.0.0", "KURA_BIND_BEHIND_PROXY": "1"})
         self.assertNotEqual(r.returncode, 0)                                  # the flag alone can't tell the proxy from a neighbor
         self.assertIn("KURA_TRUSTED_PROXIES", r.stderr)
-        r = self.run_kura({"KURA_USERS": "owner@test", "KURA_BIND": "0.0.0.0", "KURA_TRUSTED_PROXIES": "10.210.4.2/32"})
+        r = self.run_kura({"KURA_USERS": "owner@test", "KURA_BIND": "0.0.0.0", "KURA_TRUSTED_PROXIES": "192.0.2.10/32"})
         self.assertEqual((r.returncode, r.stdout.split()[:2]), (0, ["tailscale", "0.0.0.0"]), r.stderr)
         r = self.run_kura({"KURA_USERS": "owner@test", "KURA_BIND": "127.0.0.1"})
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -702,16 +702,16 @@ class AuthTest(unittest.TestCase):
     def test_trusted_proxies_parse_and_match(self):
         self.assertEqual(kura.trusted_proxies(None), ())
         self.assertEqual(kura.trusted_proxies(" , "), ())
-        nets = kura.trusted_proxies("10.210.4.2/32, 10.220.0.0/24,fd00::1")
+        nets = kura.trusted_proxies("192.0.2.10/32, 10.220.0.0/24,fd00::1")
         self.assertEqual(len(nets), 3)
-        for bad in ("nonsense", "10.210.4.2/33", "10.210.4.2 10.210.4.3", "*"):
+        for bad in ("nonsense", "192.0.2.10/33", "192.0.2.10 192.0.2.11", "*"):
             with self.assertRaises(SystemExit, msg=bad):
                 kura.trusted_proxies(bad)
-        self.assertTrue(kura.peer_trusted("10.210.4.2", nets))
+        self.assertTrue(kura.peer_trusted("192.0.2.10", nets))
         self.assertTrue(kura.peer_trusted("10.220.0.77", nets))
-        self.assertTrue(kura.peer_trusted("::ffff:10.210.4.2", nets))            # an IPv4-mapped peer
+        self.assertTrue(kura.peer_trusted("::ffff:192.0.2.10", nets))            # an IPv4-mapped peer
         self.assertTrue(kura.peer_trusted("fd00::1", nets))
-        self.assertFalse(kura.peer_trusted("10.210.4.3", nets))
+        self.assertFalse(kura.peer_trusted("192.0.2.11", nets))
         self.assertFalse(kura.peer_trusted("", nets))
         self.assertFalse(kura.peer_trusted("not an address", nets))
         self.assertTrue(kura.peer_trusted("203.0.113.9", ()))                    # unset: everyone, as before
@@ -719,7 +719,7 @@ class AuthTest(unittest.TestCase):
 
     def test_the_tailscale_gate_ignores_the_login_of_an_untrusted_peer(self):
         self.assertEqual(get("/api/recent")[0], 200)                                   # unset: every peer's login counts
-        with mock.patch.object(kura, "TRUSTED_PROXIES", kura.trusted_proxies("10.210.4.2/32")):
+        with mock.patch.object(kura, "TRUSTED_PROXIES", kura.trusted_proxies("192.0.2.10/32")):
             self.assertEqual(get("/api/recent")[0], 403)                               # we are 127.0.0.1: anonymous
             self.assertEqual(get("/api/status", user=None)[0], 200)
         with mock.patch.object(kura, "TRUSTED_PROXIES", kura.trusted_proxies("127.0.0.1")):
@@ -730,7 +730,7 @@ class AuthTest(unittest.TestCase):
         r = self.run_kura(dict(base, KURA_TRUSTED_PROXIES="not-an-address"))
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("KURA_TRUSTED_PROXIES", r.stderr)
-        r = self.run_kura(dict(base, KURA_TRUSTED_PROXIES="10.210.4.2/32"), "import kura; print(len(kura.TRUSTED_PROXIES))")
+        r = self.run_kura(dict(base, KURA_TRUSTED_PROXIES="192.0.2.10/32"), "import kura; print(len(kura.TRUSTED_PROXIES))")
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "1"), r.stderr)
         r = self.run_kura({"KURA_USERS": "owner@test", "KURA_BIND": "127.0.0.1"})        # loopback needs none
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -743,7 +743,7 @@ class AuthTest(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("KURA_TRUSTED_PROXIES", r.stderr)
         r = self.run_kura(dict(nogon, KURA_AUTH_FALLBACK="tailscale", KURA_USERS="owner@test",
-                               KURA_TRUSTED_PROXIES="10.210.4.2/32"))
+                               KURA_TRUSTED_PROXIES="192.0.2.10/32"))
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_an_old_hister_name_on_its_own_stops_kura_at_start(self):
@@ -2022,7 +2022,7 @@ class NogonModeTest(unittest.TestCase):
             with self.assertRaises(SystemExit, msg=flags):
                 kura.nogon_auth(dict(env, KURA_AUTH_FALLBACK="tailscale", KURA_USERS="owner@test", **flags), "0.0.0.0", True)
         auth = kura.nogon_auth(dict(env, KURA_AUTH_FALLBACK="tailscale", KURA_USERS="owner@test",
-                                     KURA_TRUSTED_PROXIES="10.210.4.2/32"), "0.0.0.0", True)
+                                     KURA_TRUSTED_PROXIES="192.0.2.10/32"), "0.0.0.0", True)
         self.assertEqual(auth.fallback, "tailscale")
         for bad in ({"KURA_AUTH_FALLBACK": "grace"}, {"KURA_USERS": "*", "KURA_AUTH_FALLBACK": "tailscale"},
                     {"KURA_PUBLIC_URL": ""}, {"KURA_NOGON_USERS": ""},
@@ -2096,7 +2096,7 @@ class NogonFallbackTest(NogonModeTest):
         self.helper.down = True
         kura.NOGON = nogonauth.NogonAuth("kura", self.SIGNIN, ["owner"], "https://kura.test", "http://helper.test",
                                             fallback="tailscale", fallback_users=["owner@test"], fetch=self.helper,
-                                            trusted=kura.trusted_proxies("10.210.4.2/32"))
+                                            trusted=kura.trusted_proxies("192.0.2.10/32"))
         status, _, body = self.call("/")
         self.assertNotEqual(status, 200)
         self.assertNotIn("Recently Changed", body)
@@ -2129,7 +2129,7 @@ class NogonFallbackTest(NogonModeTest):
         """KURA_TRUSTED_PROXIES: the test client is 127.0.0.1. Listed, its Tailscale login counts; another address is
         listed, it is anonymous, however the login reads."""
         self.helper.down = True
-        with mock.patch.object(kura, "TRUSTED_PROXIES", kura.trusted_proxies("10.210.4.2/32")):
+        with mock.patch.object(kura, "TRUSTED_PROXIES", kura.trusted_proxies("192.0.2.10/32")):
             status, _, body = self.call("/")
             self.assertEqual(status, 503)                                  # nobody identified: the header was dropped
             self.assertNotIn("Zebrafish", body)
@@ -2138,7 +2138,7 @@ class NogonFallbackTest(NogonModeTest):
             status, _, body = self.call("/")
             self.assertEqual(status, 200)
             self.assertIn("machiya-banner", body)
-        with mock.patch.object(kura, "TRUSTED_PROXIES", kura.trusted_proxies("10.210.4.2/32")):
+        with mock.patch.object(kura, "TRUSTED_PROXIES", kura.trusted_proxies("192.0.2.10/32")):
             self.assertEqual(self.call("/api/status", tailscale=False)[0], 200)   # status and the others stay open
 
     def test_the_fallback_is_off_in_the_none_room_and_status_stays_open(self):
@@ -3011,7 +3011,7 @@ class IdentityTest(unittest.TestCase):
         r = AuthTest.run_kura(self, dict(env, KURA_BIND_BEHIND_PROXY="1"), code)
         self.assertNotEqual(r.returncode, 0)                                  # the flag alone no longer opens a public bind
         self.assertIn("KURA_TRUSTED_PROXIES", r.stderr)
-        r = AuthTest.run_kura(self, dict(env, KURA_TRUSTED_PROXIES="10.210.4.2/32"), code)
+        r = AuthTest.run_kura(self, dict(env, KURA_TRUSTED_PROXIES="192.0.2.10/32"), code)
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "tailscale kura"), r.stderr)
 
     def test_reserved_vault_names(self):
