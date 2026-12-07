@@ -356,6 +356,12 @@ class ReaderTest(unittest.TestCase):
         self.assertIn('"<span><b>Offline.</b> Showing a saved copy" + (when ? " from " + when : "") + ".</span>"', js)
         self.assertNotIn("VPN", js)
 
+    def test_loose_notes_heading_is_title_case(self):
+        status, body = get("/v/work/f")                   # the work vault keeps a note at its root
+        self.assertEqual(status, 200)
+        self.assertIn("Loose Notes", body)
+        self.assertNotIn("Loose notes", body)
+
     def test_empty_search_page_lists_the_operators_only(self):
         body = get("/search")[1]
         for op in ('"a phrase"', "-word", "word*", "title:", "tag:", "folder:", "vault:"):

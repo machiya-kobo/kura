@@ -299,7 +299,7 @@ def folder(ctx, g, path, sel=""):
                     key=lambda n: g.tended.get(n.rel, ""), reverse=True)
     subs = "".join("<li>%s</li>" % fold_link(g, prefix + name, name, members)
                    for name, members in child_folders(g, notes, prefix) if name) if prefix else ""
-    title = path.split("/")[-1].replace("-", " ") if path else "Loose notes"
+    title = path.split("/")[-1].replace("-", " ") if path else "Loose Notes"
     head = ('<p class="crumbs">%s</p><h2 class="ktitle">%s <span class="kcount">%d</span></h2>%s'
             % (crumbs(g, prefix + "x"), e(title), len(notes),
                ('<ul class="kfolds ksubs rows">%s</ul>' % subs) if subs else ""))
