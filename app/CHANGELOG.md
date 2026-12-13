@@ -4,6 +4,11 @@ Kura follows [Semantic Versioning](https://semver.org). Before 1.0, a new featur
 changed API field bumps the minor number; a fix or a wording change bumps the patch. `/api/status` and Settings → About
 show the running version.
 
+## 0.19.1
+
+- The example address in `KURA_TRUSTED_PROXIES` errors and in the settings docs is a documentation address (`192.0.2.10/32`).
+- vaultkit 0.43.0 → 0.43.1: the same in its own address errors.
+
 ## 0.19.0
 
 - **Plainer pages.** A note that isn't published has no chip; a published one still says so ("View in Niwa", or "Published").
