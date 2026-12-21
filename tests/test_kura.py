@@ -938,6 +938,13 @@ class HeaderInjectionTest(unittest.TestCase):
             self.assertEqual(body, b"internal error\n", path)                      # and nothing of the real answer
             self.assertIn("no-store", head, path)
 
+    def test_the_log_says_where_without_the_query(self):
+        log = io.StringIO()
+        with contextlib.redirect_stderr(log):
+            self.raw("/send?q=hush")
+        self.assertIn("control character (/send)", log.getvalue())
+        self.assertNotIn("hush", log.getvalue())
+
     def test_a_head_request_gets_the_500_with_no_body(self):
         head, body = self.raw("/send", "HEAD")
         self.assertIn(" 500 ", head.split("\r\n")[0])
@@ -1694,6 +1701,25 @@ class SweepTest(unittest.TestCase):
         self.assertIn("GET /search", out)
         for term in ("secret", "zebrafish", "vaults=all"):
             self.assertNotIn(term, out)
+
+    def test_a_malformed_request_leaves_none_of_its_query_in_the_log(self):
+        """Raw spaces in the address, a last word that isn't a version, a method Kura doesn't have: http.server quotes
+        the request in its error, and the line itself has more words than three."""
+        search, end = "GET /api/search?q=hush ", "\r\nHost: kura.test\r\n\r\n"
+        for request, said in ((search + "hush hush HTTP/1.1", '"GET /api/search HTTP/1.1" 400 -'),
+                              (search + "hush", '"GET /api/search" 400 -'), (search + '"hush" hush', '"GET /api/search" 400 -'),
+                              (search + "HTTP/1.1 hush", '"GET /api/search" 400 -'),
+                              (search + "HTTP/9.0", '"GET /api/search HTTP/9.0" 505 -'),
+                              ("GET /api/search?q=hush? hush", '"GET /api/search" 400 -'),
+                              ("PUSH /api/search?q=hush HTTP/1.1", '"PUSH /api/search HTTP/1.1" 501 -')):
+            log = io.StringIO()
+            with contextlib.redirect_stderr(log), socket.create_connection(SERVER.server_address, timeout=10) as c:
+                c.sendall((request + end).encode())
+                while c.recv(65536):
+                    pass
+            self.assertIn(said, log.getvalue(), request)
+            self.assertIn("code %s, message " % said.split()[-2], log.getvalue(), request)
+            self.assertNotIn("hush", log.getvalue().lower(), request)
 
     def test_an_api_line_in_the_log_names_the_vaults_asked_for_and_nothing_else(self):
         for path, said in (("/api/search?q=hush&vault=work", " vault=work"), ("/api/search?q=hush&vault=all", " vault=all"),

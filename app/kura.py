@@ -461,6 +461,21 @@ class Handler(BaseHTTPRequestHandler):
                 return False
         return ok
 
+    def log_request(self, code="-", size="-"):
+        """The request line for the log, cut at its "?": a malformed one can have spaces in the query, so everything after
+        the "?" goes but the HTTP version at the end."""
+        line, asked, query = self.requestline.partition("?")
+        version = re.search(r" HTTP/\d+\.\d+$", query) if asked else None
+        self.log_message('"%s" %s %s', line + (version.group(0) if version else ""), getattr(code, "value", code), size)
+
+    def log_error(self, fmt, *args):
+        """A refused request's reason, without the part in brackets: http.server quotes the request there."""
+        try:
+            line = fmt % args
+        except (TypeError, ValueError):
+            line = str(fmt)
+        self.log_message("%s", line.partition(" (")[0])
+
     def log_message(self, fmt, *args):
         """One log line: who, the request without its query (a private vault's search terms stay out of the log) and, on
         an API line, the vaults it named. Works for a request that never parsed (a garbage request line has no path or headers)."""
@@ -600,7 +615,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             headers = [(websafe.header_value(k), websafe.header_value(v)) for k, v in headers]
         except ValueError:
-            print("kura: refused to send a response header with a control character (%s)" % getattr(self, "path", "?")[:80],
+            print("kura: refused to send a response header with a control character (%s)" % getattr(self, "path", "-").partition("?")[0][:80],
                   file=sys.stderr, flush=True)
             status, body = 500, b"internal error\n"
             headers = [("Content-Type", "text/plain; charset=utf-8"), ("Content-Length", str(len(body))), NO_STORE]
