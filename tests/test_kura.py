@@ -2598,6 +2598,7 @@ class FakeNogon(kura.BaseHTTPRequestHandler):
     tokens = []                     # the X-Access-Token of each call (None: none sent)
     redirect = False                # answer 302 to another address
     refuse = False                  # answer 500 to every delete
+    delete_status = 0               # answer this status to every delete (0: as usual)
     add_status = 0                  # answer this status to every add (0: as usual)
 
     def log_message(self, *args):
@@ -2615,6 +2616,7 @@ class FakeNogon(kura.BaseHTTPRequestHandler):
             return
         refused = FakeNogon.refuse and self.path == "/api/delete"
         self.send_response(FakeNogon.add_status if FakeNogon.add_status and self.path == "/api/add"
+                           else FakeNogon.delete_status if FakeNogon.delete_status and self.path == "/api/delete"
                            else 500 if refused else 200 if self.headers.get("Origin") == "nogon://" else 403)
         self.send_header("Content-Length", "2")
         self.end_headers()
@@ -2989,6 +2991,73 @@ class PushTest(unittest.TestCase):
         self.assertIn(("/api/delete", 'url:"https://kura.test/n/Gone"'), paths)
         self.assertEqual((r["pushed"], r["deleted"]), (1, 2))
         self.assertNotIn("Gone.md", self.p.rows())
+
+    def test_a_delete_nogon_refuses_is_remembered_and_tried_again(self):
+        """A 400 is about the request, a 500 about the moment: either way the document is still there, so Kura says the
+        run isn't complete and asks again, also after a restart, until Nogon has deleted it."""
+        import push
+        home, old, gone = kura.state.vault, "https://old.test/n/Projects/Lantern", "https://kura.test/n/Gone"
+        job = [(home, self.notes, "h")]
+        self.addCleanup(setattr, FakeNogon, "delete_status", 0)
+        self.addCleanup(setattr, FakeNogon, "refuse", False)
+
+        def deletes():
+            found = [b["query"] for path, _, b in FakeNogon.calls if path == "/api/delete"]
+            FakeNogon.calls = []
+            return sorted(found)
+        for status in (400, 500):
+            with self.subTest(status), contextlib.redirect_stdout(io.StringIO()):
+                FakeNogon.delete_status = 0
+                p = push.Push(self.p.h.api, "%s-%d" % (self.db, status), "personal", "https://kura.test")
+                p.reconcile_every, p.reconciled = 10 ** 9, time.time()
+                p.run_once(home, self.notes)
+                p.save_row("Projects/Lantern.md", old, "old", "ok")             # it was at another address
+                p.save_row("Gone.md", gone, "x", "ok")
+                FakeNogon.calls, FakeNogon.delete_status = [], status
+                r = p.run(job, [])
+                self.assertEqual((r["complete"], r["deleted"], p.pending, p.due()), (False, 0, True, True))
+                self.assertIn('url:"%s"' % old, deletes())
+                self.assertIn(old, [x["url"] for x in p.rows().values()])
+                if status == 400:                                               # the note itself is at its new address
+                    self.assertEqual(p.rows()["Projects/Lantern.md"]["url"], "https://kura.test/n/Projects/Lantern")
+                    self.assertEqual((p.status()["docs"], p.status()["refused"]), (len(self.notes) + 1, 0))
+                else:                                                           # Nogon is struggling: nothing more was asked of it
+                    self.assertEqual(p.rows()["Projects/Lantern.md"]["url"], old)
+                p = push.Push(self.p.h.api, "%s-%d" % (self.db, status), "personal", "https://kura.test")   # a restart
+                p.reconcile_every, p.reconciled = 10 ** 9, time.time()
+                FakeNogon.delete_status = 0
+                r = p.run(job, [])
+                self.assertEqual((deletes(), r["complete"], r["deleted"], p.pending),
+                                 (['url:"%s"' % gone, 'url:"%s"' % old], True, 2, False))
+                self.assertEqual(sorted(p.rows()), sorted(n.rel for n in self.notes))
+                p.run(job, [])
+                self.assertEqual(deletes(), [])
+
+    def test_a_moved_note_alone_keeps_the_run_open(self):
+        self.addCleanup(setattr, FakeNogon, "delete_status", 0)
+        self.p.run_once(kura.state.vault, self.notes)
+        self.p.save_row("Projects/Lantern.md", "https://old.test/n/Projects/Lantern", "old", "ok")
+        FakeNogon.delete_status = 400
+        r = self.p.run_once(kura.state.vault, self.notes)
+        self.assertEqual((r["pushed"], r["deleted"], r["complete"], self.p.pending), (1, 0, False, True))
+
+    def test_an_old_address_a_note_is_at_again_is_not_deleted(self):
+        import push
+        self.p.run_once(kura.state.vault, self.notes)
+        url = "https://kura.test/n/Projects/Lantern"
+        self.p.save_row(push.LEFT + url, url, "", push.LEFT_STATUS)
+        FakeNogon.calls = []
+        r = self.p.run_once(kura.state.vault, self.notes)
+        self.assertEqual((FakeNogon.calls, r["complete"], len(self.p.rows())), ([], True, len(self.notes)))
+
+    def test_an_old_address_of_a_shared_vault_goes_with_the_vault(self):
+        import push
+        old = "https://old.test/v/team/n/X"
+        self.p.save_row("/v/team/" + push.LEFT + old, old, "", push.LEFT_STATUS)
+        self.p.run_once(kura.state.vault, self.notes)
+        self.assertEqual(len(self.p.rows()), len(self.notes) + 1)               # not the default vault's to delete
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self.p.withdraw(set()), (1, True))
 
     def test_unreachable_nogon_retries(self):
         import push

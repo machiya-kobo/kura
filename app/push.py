@@ -11,6 +11,8 @@ find notes next to the pages they cite. Notes stay in Nogon once pushed; Shiori 
   notes that were deleted, renamed or moved to another URL. The hash covers DOC_V, the URL, the published flag and the
   text: bump DOC_V when the document's shape changes, and every note is re-sent once. A row's key is the note's path in
   the default vault, /v/<name>/<path> in a shared one (a path never starts with /).
+- A delete Nogon refused is remembered and tried again at every sync until it works: a deleted note's row stays, and
+  the old address of a note that moved gets a row of its own (LEFT + the URL, status "delete failed").
 - Private vaults are never pushed (run_once refuses them), and run() withdraws the documents of a vault that is no
   longer shared (made private, renamed or removed from KURA_VAULTS): fail closed.
 - Nogon's skip rules are expected to refuse the rooms' own hosts (the extension must never capture Kura/Konbini/Niwa
@@ -50,6 +52,8 @@ RETRY_HTTP = (401, 403, 408, 425, 429)     # about the caller or the moment, not
 # unreachable" (stored text stays as it is), newer ones "nogon unreachable": both match.
 RETRY_ROW = re.compile(r"^refused: ((hister|nogon) unreachable|HTTP (401|403|408|425|429|5[0-9]{2})\b)")
 LABEL = "vault"
+LEFT = "/left/"                     # the key of an old address still to delete, after the vault's own prefix
+LEFT_STATUS = "delete failed"
 DOC_V = 2                           # the document's shape; 2 = the vault_* metadata keys
 SCHEMA = """CREATE TABLE IF NOT EXISTS hister_docs (
     rel TEXT PRIMARY KEY, url TEXT, sha TEXT, pushed TEXT, status TEXT)"""
@@ -187,18 +191,26 @@ class Push:
         key = scope(vault)
         known = {k[len(key):]: v for k, v in self.rows().items() if in_scope(k, key)}
         current = {n.rel: n for n in notes}
+        urls = {rel: api.note_url(self.base, n, getattr(vault, "prefix", "")) for rel, n in current.items()}
         pushed = deleted = failed = 0
-        complete = True
+        complete = True                 # False: Nogon didn't answer, stop here
+        left = False                    # a delete was refused: carry on, and run again at the next sync
         for rel, note in current.items():
-            url = api.note_url(self.base, note, getattr(vault, "prefix", ""))
+            url = urls[rel]
             sha = hashlib.sha1(("%s\n%s\n%s\n%s" % (DOC_V, url, note.published, note.text)).encode()).hexdigest()
             old = known.get(rel)
             if old and old["sha"] == sha and not RETRY_ROW.match(old["status"] or ""):
                 continue                # sent, or refused for the note's own sake (until it changes); a refusal that was
                                         # about the caller (HTTP 401 before the token was set) is sent again
             if old and old["url"] != url:
-                self.h.delete(old["url"])
-                deleted += 1
+                if self.h.delete(old["url"]):
+                    deleted += 1
+                elif self.h.retry:
+                    complete = False
+                    break               # the row still has the old address; the next sync tries again
+                else:
+                    self.save_row(key + LEFT + old["url"], old["url"], "", LEFT_STATUS)
+                    left = True
             ok = self.h.add(self.doc(vault, note, url))
             if not ok and self.h.retry:
                 complete = False
@@ -208,10 +220,18 @@ class Push:
             pushed += ok
             failed += not ok
         if complete:
+            live = set(urls.values())
             for rel in set(known) - set(current):
-                if self.h.delete(known[rel]["url"]) or not self.h.error:
+                if known[rel]["url"] in live:           # an old address a note is at again: nothing to delete
+                    self.save_row(key + rel, None, None, None)
+                elif self.h.delete(known[rel]["url"]):
                     self.save_row(key + rel, None, None, None)
                     deleted += 1
+                else:
+                    left = True                         # the row stays: tried again
+                    if self.h.retry:
+                        break
+        complete = complete and not left
         if deleted:
             self.reconciled = None      # a delete-by-query may take more than its one document (Nogon's url:"…" is a
                                         # query): the next run checks that everything else is still there
@@ -220,7 +240,7 @@ class Push:
                      "failed": failed, "head": head, "complete": complete}
         if pushed or deleted or failed or not complete:
             print("kura push: %d pushed, %d deleted, %d refused%s" % (
-                pushed, deleted, failed, "" if complete else " (Nogon didn't take them; will retry)"), flush=True)
+                pushed, deleted, failed, "" if complete else " (Nogon didn't take everything; will retry)"), flush=True)
         return self.last
 
     def withdraw(self, shared):
@@ -314,6 +334,6 @@ class Push:
         return self.last
 
     def status(self):
-        rows = self.rows()
-        return dict(self.last, docs=len(rows), refused=sum(1 for r in rows.values() if (r["status"] or "") != "ok"),
+        rows = [r for r in self.rows().values() if r["status"] != LEFT_STATUS]     # an old address isn't a note
+        return dict(self.last, docs=len(rows), refused=sum(1 for r in rows if (r["status"] or "") != "ok"),
                     missing=self.missing, restored=self.restored, error=self.h.error or None)
