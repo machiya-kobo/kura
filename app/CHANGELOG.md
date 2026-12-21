@@ -4,6 +4,12 @@ Kura follows [Semantic Versioning](https://semver.org). Before 1.0, a new featur
 changed API field bumps the minor number; a fix or a wording change bumps the patch. `/api/status` and Settings → About
 show the running version.
 
+## 0.20.1
+
+- **Security: search results are ranked by the vaults the caller may read, and no others.** Before, the notes of every vault counted in the order. The owner's results keep their order.
+- **Security: the open `/api/status` is about the default and the shared vaults only.** `vault_count`, `ready` and `error` no longer cover a private vault. The full answer still does. A monitor that reads the open one no longer sees a private vault fail: watch Kura's log for `failed:` instead.
+- A vault without a commit yet has a line in the log at every sync.
+
 ## 0.20.0
 
 - **One unreadable note never stops a vault.** A note whose front matter can't be read is left out, and the rest is served, at start-up too. The log names it, and so does the new `skipped` list in `/api/vaults` and the full `/api/status`.
