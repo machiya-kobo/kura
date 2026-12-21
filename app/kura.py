@@ -427,6 +427,11 @@ def multi(query, key):
     return out[:MAX_LIMIT]
 
 
+def asked_vaults(query):
+    """The names in ?vault=a&vault=b or ?vault=a,b: lowercase, each once, in order."""
+    return list(dict.fromkeys(n.strip().lower() for n in ",".join(query.get("vault", [])).split(",") if n.strip()))
+
+
 class CappedHTTPServer(Capped, ThreadingHTTPServer):
     """At most 64 connections at once, none open longer than two minutes (capped.py): a slowloris client can't hold
     every thread."""
@@ -452,15 +457,36 @@ class Handler(BaseHTTPRequestHandler):
         return ok
 
     def log_message(self, fmt, *args):
-        """One log line: who and the request without its query (a private vault's search terms stay out of the log).
-        Works for a request that never parsed (a garbage request line has no path or headers)."""
+        """One log line: who, the request without its query (a private vault's search terms stay out of the log) and, on
+        an API line, the vaults it named. Works for a request that never parsed (a garbage request line has no path or headers)."""
         if getattr(self, "path", "") == "/api/status":              # the healthcheck and probes, every minute
             return
         try:
             line = fmt % args
         except (TypeError, ValueError):
             line = str(fmt)
-        sys.stderr.write("%s %s\n" % (self.actor() or "-", re.sub(r"\?\S*", "", line)[:300]))
+        sys.stderr.write("%s %s%s\n" % (self.actor() or "-", re.sub(r"\?\S*", "", line)[:300], self.named_vaults()))
+
+    def named_vaults(self):
+        """" vault=work" for the log: the vaults an API request named, in ?vault= or by the /v/<name>/ of a ?urls= value.
+        Only a configured vault's name, "all" or "other" (anything else) is ever written, never the request's own text."""
+        try:
+            url = urlsplit(getattr(self, "path", ""))
+            path, query = unquote(url.path), parse_qs(url.query)
+        except ValueError:
+            return ""
+        if not path.startswith("/api/"):
+            return ""
+        names = asked_vaults(query)
+        for value in multi(query, "urls") if path == "/api/notes" else ():
+            try:
+                note = unquote(urlsplit(value).path)
+            except ValueError:
+                continue
+            if note.startswith("/v/"):
+                names.append(note[3:].partition("/")[0])
+        said = dict.fromkeys(n if n == "all" or n in state.by_name else "other" for n in names)
+        return " vault=" + ",".join(said) if said else ""
 
     def actor(self):
         """Who is asking, for the log. Open mode: always "local", since nothing vouches for the header there."""
@@ -960,8 +986,7 @@ class Handler(BaseHTTPRequestHandler):
         """The vaults a request asks for: ?vault=name, a comma list or `all`; omitted = the default vault only, so a
         client that never sends it sees exactly the API it always saw. ValueError (-> 400) for an unknown name; a vault
         the principal may not read is unknown too (its name doesn't leak), and `all` means all it may read."""
-        raw = ",".join(query.get("vault", [])).strip()
-        names = list(dict.fromkeys(n.strip().lower() for n in raw.split(",") if n.strip()))
+        names = asked_vaults(query)
         if not names:                                   # omitted, or vault=, (says nothing): the default vault
             if state.default.name not in self.names:
                 raise ValueError("no such vault: %s" % state.default.name)

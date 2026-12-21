@@ -48,6 +48,6 @@ There is no linter. The tests start a real Kura on a random localhost port again
 - **External links** (`api.note_links`) come from the rendered HTML before the sanitizer, never from inside `<code>`/`<pre>`, with Kura's own and the other rooms' hosts filtered per request.
 - **The Nogon push** (`app/push.py`) sends the default and shared vaults under their Kura URLs and reconciles what Nogon lost; failures about the caller or the moment (401, 403, 429, 5xx, unreachable) are retried, never recorded as the note's refusal.
 - **Sign-in and preferences** come from vaultkit; Kura's own setting (Preview Pane) is in `shell.APP_PREFS`, and `signin` answers go out through `Handler.reply`, never `send()`.
-- **Vault files** (`/a/…`) are served sandboxed and `nosniff`, a redirect built from the request goes through `websafe.location`, and the access log drops the query so private search terms stay out.
+- **Vault files** (`/a/…`) are served sandboxed and `nosniff`, a redirect built from the request goes through `websafe.location`, and the access log drops the query so private search terms stay out (an API line ends with the vaults it named: a configured name, `all` or `other`, never the request's text).
 - **Connections are capped** (`app/capped.py`: 64 at once, 120 s each), and as PID 1 Kura ignores SIGTERM, so run its container with `--init`.
 - **Offline reading** is vaultkit's service worker: nothing under `Archive/` or in a private vault is kept.

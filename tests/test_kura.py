@@ -1691,8 +1691,24 @@ class SweepTest(unittest.TestCase):
             get("/api/search?q=third-secret&vault=work")
         out = log.getvalue()
         self.assertIn("GET /search", out)
-        for term in ("secret", "zebrafish", "vaults=all", "vault=work"):
+        for term in ("secret", "zebrafish", "vaults=all"):
             self.assertNotIn(term, out)
+
+    def test_an_api_line_in_the_log_names_the_vaults_asked_for_and_nothing_else(self):
+        for path, said in (("/api/search?q=hush&vault=work", " vault=work"), ("/api/search?q=hush&vault=all", " vault=all"),
+                           ("/api/recent?vault=WORK,%20personal&vault=work", " vault=work,personal"),
+                           ("/api/search?q=hush&vault=hush-1&vault=hush%0A2,work", " vault=other,work"),
+                           ("/%61pi/tags?vault=work", " vault=work"),
+                           ("/api/notes?urls=https://kura.test/v/work/n/Hush,https://kura.test/n/Hush", " vault=work"),
+                           ("/api/notes?urls=https://kura.test/v/hush/n/X", " vault=other"),
+                           ("/api/search?q=vault:work+hush", ""), ("/api/search?q=hush", ""), ("/api/search?q=x&vault=", ""),
+                           ("/api/search?q=%26vault=hush&folder=vault=hush", ""), ("/search?q=hush&vault=work", "")):
+            log = io.StringIO()
+            with contextlib.redirect_stderr(log):
+                get(path)
+            line = log.getvalue()
+            self.assertRegex(line, r'^owner@test "GET [^ ?]+ HTTP/1\.1" [0-9]{3} -%s\n$' % re.escape(said), path)
+            self.assertNotIn("hush", line.lower(), path)
 
 
 class ChangelogTest(unittest.TestCase):
@@ -2262,6 +2278,13 @@ class TokenVaultsTest(unittest.TestCase):
         with mock.patch.object(nogonauth.NogonAuth, "_resolve", renamed):
             self.assertEqual(self.ask("/v/work/n/Lantern", {"Cookie": "machiya_sso=" + SID})[0], 404)
             self.assertNotIn("work", self.ask("/api/vaults", {"Cookie": "machiya_sso=" + SID})[2])
+
+    def test_the_log_says_a_token_asked_for_a_private_vault(self):
+        log = io.StringIO()
+        with contextlib.redirect_stderr(log):
+            self.assertEqual(self.ask("/api/search?q=hush&vault=work", self.TOKEN)[0], 400)
+        self.assertEqual(log.getvalue(), 'token:owner "GET /api/search HTTP/1.1" 400 - vault=work\n')
+        self.assertNotIn(ROOM_TOKEN, log.getvalue())
 
     def test_signed_out_reads_nothing(self):
         for headers in ({}, {"Authorization": "Bearer mht_" + "X" * 43}, {"Tailscale-User-Login": "owner@test"}):

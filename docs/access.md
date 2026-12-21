@@ -53,6 +53,11 @@ identity file.
 
 See [Machiya's identity guide](https://github.com/machiya-kobo/machiya/blob/main/docs/identity.md#nogon-sign-in-authnogon).
 
+## The log
+
+One line per request: who asked, the path and the status. An API line also names the vaults it asked for (` vault=work`;
+`other` for a name Kura doesn't have). The query and the search terms are never logged.
+
 ## Always open
 
 `/api/status` answers everyone, for monitoring, and so does `/api/changelog` (the first 64 KiB of
