@@ -4,6 +4,13 @@ Kura follows [Semantic Versioning](https://semver.org). Before 1.0, a new featur
 changed API field bumps the minor number; a fix or a wording change bumps the patch. `/api/status` and Settings → About
 show the running version.
 
+## 0.19.2
+
+- **Security: with `KURA_AUTH=nogon`, a token reads the default vault and the shared ones only.** A private vault now answers a token exactly like one that doesn't exist, in the reader, the API and `/api/status`. Before, a token could read every vault. Browser sign-ins, Shiori's apps and the Tailscale fallback still read them all. The full `/api/status` is still there for a token, without the private vaults.
+- The log says which vaults an API request asked for (` vault=work`, `all`, or `other` for a name Kura doesn't have). The query and the search terms are still never logged.
+- A vault that can't be indexed shows the error as its own in `/api/status`, and the vaults after it are still read.
+- The Python base image is re-pinned to its current digest.
+
 ## 0.19.1
 
 - The example address in `KURA_TRUSTED_PROXIES` errors and in the settings docs is a documentation address (`192.0.2.10/32`).
