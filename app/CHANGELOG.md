@@ -4,6 +4,15 @@ Kura follows [Semantic Versioning](https://semver.org). Before 1.0, a new featur
 changed API field bumps the minor number; a fix or a wording change bumps the patch. `/api/status` and Settings → About
 show the running version.
 
+## 0.19.3
+
+- **One unreadable note never stops a vault.** A note whose front matter can't be read is left out, and the rest is served, at start-up too. The log names it, and so does the new `skipped` list in `/api/vaults` and the full `/api/status`.
+- A failed index is tried again at every sync, and `/api/status` shows its error until it works. The last good index is served meanwhile. Before, the error was gone at the next sync and the old notes stayed.
+- A malformed link in a note, or in a request, never breaks an answer.
+- The Nogon push remembers a delete that Nogon refused and tries again at every sync, so a moved or deleted note's old document doesn't stay behind. `push.complete` in `/api/status` is false until it's gone.
+- The log never holds a malformed request's query, and a request's control characters are escaped in it.
+- The docs say that the order of search results can reflect the words of all vaults, never a private vault's content or counts.
+
 ## 0.19.2
 
 - **Security: with `KURA_AUTH=nogon`, a token reads the default vault and the shared ones only.** A private vault now answers a token exactly like one that doesn't exist, in the reader, the API and `/api/status`. Before, a token could read every vault. Browser sign-ins, Shiori's apps and the Tailscale fallback still read them all. The full `/api/status` is still there for a token, without the private vaults.
