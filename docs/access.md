@@ -49,7 +49,8 @@ identity file.
 - A caller that isn't a browser sends a room token (`Authorization: Bearer mht_…`, minted on the helper, good only for
   the apps it names) in place of Nogon's own token.
 - A token reads the default vault and the shared ones, never a private vault: to a token, a private vault answers like
-  one that doesn't exist. Your browser, Shiori's apps and the Tailscale fallback read every vault.
+  one that doesn't exist. Your browser, Shiori's apps and the Tailscale fallback read every vault. One index ranks the
+  search results, so their order can reflect the words of all vaults, never a private vault's content or counts.
 
 See [Machiya's identity guide](https://github.com/machiya-kobo/machiya/blob/main/docs/identity.md#nogon-sign-in-authnogon).
 
