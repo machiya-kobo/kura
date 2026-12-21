@@ -12,7 +12,8 @@ find notes next to the pages they cite. Notes stay in Nogon once pushed; Shiori 
   text: bump DOC_V when the document's shape changes, and every note is re-sent once. A row's key is the note's path in
   the default vault, /v/<name>/<path> in a shared one (a path never starts with /).
 - A delete Nogon refused is remembered and tried again at every sync until it works: a deleted note's row stays, and
-  the old address of a note that moved gets a row of its own (LEFT + the URL, status "delete failed").
+  the old address of a note that moved gets a row of its own (LEFT + the URL, status "delete failed"). One delete that
+  keeps failing, a 5xx included, never holds up the notes and the deletes after it (Nogon.down says when to stop).
 - Private vaults are never pushed (run_once refuses them), and run() withdraws the documents of a vault that is no
   longer shared (made private, renamed or removed from KURA_VAULTS): fail closed.
 - Nogon's skip rules are expected to refuse the rooms' own hosts (the extension must never capture Kura/Konbini/Niwa
@@ -77,9 +78,20 @@ class Nogon:
         self.error = ""
         self.retry = False          # the last call failed for a reason that isn't about the document (try again later)
         self.head_ok = True         # HEAD /api/document works (else GET)
+        self.start()
+
+    def start(self):
+        """A new run: nothing asked yet, nothing refused."""
+        self.status = self.calls = self.denied = 0
+
+    def down(self):
+        """After a failed delete: is it Nogon as a whole (unreachable, throttling, or Kura's credential refused by every
+        call of this run, more than one), not just this document? Then the run stops."""
+        return self.status in (0, 429) or (self.status in (401, 403) and self.calls == self.denied > 1)
 
     def call(self, method, path, body=None, timeout=30):
-        self.retry = False
+        self.retry, self.status = False, 0
+        self.calls += 1
         data = json.dumps(body).encode() if body is not None else None
         headers = {"Accept": "application/json", "Content-Type": "application/json"}
         headers.update(nogonauth.nogon_headers(self.token_file))     # Origin, and X-Access-Token (re-read when it changes)
@@ -97,6 +109,8 @@ class Nogon:
             self.error = "nogon unreachable: %s" % e
             self.retry = True
             return 0, None
+        self.status = status
+        self.denied += status in (401, 403)
         self.error = "" if status < 300 else "HTTP %d: %s" % (status, raw[:200].decode("utf-8", "replace"))
         self.retry = status in RETRY_HTTP or status >= 500      # not signed in (yet), throttled, or Nogon is struggling
         return status, raw
@@ -188,13 +202,14 @@ class Push:
         summary."""
         if getattr(vault, "private", False):      # private vaults never reach Nogon (docs/contracts/kura-api.md, rule 2)
             raise ValueError("refusing to push the private vault %r to Nogon" % getattr(vault, "name", ""))
+        self.h.start()
         key = scope(vault)
         known = {k[len(key):]: v for k, v in self.rows().items() if in_scope(k, key)}
         current = {n.rel: n for n in notes}
         urls = {rel: api.note_url(self.base, n, getattr(vault, "prefix", "")) for rel, n in current.items()}
         pushed = deleted = failed = 0
         complete = True                 # False: Nogon didn't answer, stop here
-        left = False                    # a delete was refused: carry on, and run again at the next sync
+        left = False                    # a delete failed: carry on, and run again at the next sync
         for rel, note in current.items():
             url = urls[rel]
             sha = hashlib.sha1(("%s\n%s\n%s\n%s" % (DOC_V, url, note.published, note.text)).encode()).hexdigest()
@@ -202,19 +217,22 @@ class Push:
             if old and old["sha"] == sha and not RETRY_ROW.match(old["status"] or ""):
                 continue                # sent, or refused for the note's own sake (until it changes); a refusal that was
                                         # about the caller (HTTP 401 before the token was set) is sent again
+            stuck = ""                  # the old address, when its delete failed
             if old and old["url"] != url:
                 if self.h.delete(old["url"]):
                     deleted += 1
-                elif self.h.retry:
+                elif self.h.down():
                     complete = False
                     break               # the row still has the old address; the next sync tries again
                 else:
-                    self.save_row(key + LEFT + old["url"], old["url"], "", LEFT_STATUS)
-                    left = True
+                    stuck = old["url"]
             ok = self.h.add(self.doc(vault, note, url))
             if not ok and self.h.retry:
                 complete = False
                 break                   # nothing recorded; the next sync tries again
+            if stuck:                   # before the note's own row, which has the new address from here on
+                self.save_row(key + LEFT + stuck, stuck, "", LEFT_STATUS)
+                left = True
             # a refused note (e.g. Nogon's sensitive-content check) is retried when it changes
             self.save_row(key + rel, url, sha, "ok" if ok else "refused: " + self.h.error[:120])
             pushed += ok
@@ -229,7 +247,7 @@ class Push:
                     deleted += 1
                 else:
                     left = True                         # the row stays: tried again
-                    if self.h.retry:
+                    if self.h.down():
                         break
         complete = complete and not left
         if deleted:
@@ -247,11 +265,12 @@ class Push:
         """Delete from Nogon what was pushed for a vault that isn't shared any more (not in `shared`, the names of the
         shared vaults now configured). A row stays until Nogon confirms the delete. -> (deleted, complete)."""
         deleted, complete = 0, True
+        self.h.start()
         for k, row in self.rows().items():
             if k.startswith("/v/") and k[3:].split("/", 1)[0] not in shared:
                 if not self.h.delete(row["url"]):
                     complete = False                    # kept; the next run tries again
-                    if self.h.retry:
+                    if self.h.down():
                         break
                     continue
                 self.save_row(k, None, None, None)

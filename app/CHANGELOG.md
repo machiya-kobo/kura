@@ -8,6 +8,7 @@ show the running version.
 
 - **Security: search results are ranked by the vaults the caller may read, and no others.** Before, the notes of every vault counted in the order. The owner's results keep their order.
 - **Security: the open `/api/status` is about the default and the shared vaults only.** `vault_count`, `ready` and `error` no longer cover a private vault. The full answer still does. A monitor that reads the open one no longer sees a private vault fail: watch Kura's log for `failed:` instead.
+- One delete that Nogon keeps failing, with a 5xx for example, no longer holds up the notes and the deletes after it. It is tried again at every sync, and `push.complete` is false until it works. The push still stops when Nogon can't be reached, asks for a pause (429) or refuses every call.
 - A vault without a commit yet has a line in the log at every sync.
 
 ## 0.20.0
