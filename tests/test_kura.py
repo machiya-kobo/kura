@@ -1114,7 +1114,7 @@ class VaultsTest(unittest.TestCase):
         _, st = getj("/api/status")
         self.assertEqual((st["notes"], st["error"], sorted(st["vaults"])), (4, None, ["personal", "work"]))
         self.assertEqual(st["vaults"]["work"], {"error": None})            # unauthenticated: no head or count for a work vault
-        self.assertEqual(sorted(st["vaults"]["personal"]), ["error", "head", "notes", "synced_at"])
+        self.assertEqual(sorted(st["vaults"]["personal"]), ["error", "head", "notes", "skipped", "synced_at"])
         kura.state.by_name["work"].error = "boom"
         try:
             self.assertEqual(getj("/api/status")[1]["error"], "boom")     # any vault's error fails the probe
@@ -1709,6 +1709,88 @@ class SweepTest(unittest.TestCase):
             line = log.getvalue()
             self.assertRegex(line, r'^owner@test "GET [^ ?]+ HTTP/1\.1" [0-9]{3} -%s\n$' % re.escape(said), path)
             self.assertNotIn("hush", line.lower(), path)
+
+
+class UnreadableNoteTest(unittest.TestCase):
+    """One note that can't be read is left out and named; an index that fails is tried again, and said."""
+    BAD = {"Bad/Month.md": "title: 2026-13-45", "Bad/Nested.md": "title: " + "[" * 20000 + "]" * 20000,
+           "Bad/Long title.md": "title: 0x" + "f" * 5000, "Bad/Long summary.md": "summary: 0x" + "f" * 5000,
+           "Bad/Half.md": 'title: "\\ud800"', "Bad/Tag.md": 'tags: ["\\ud800"]',
+           "Bad/Card.md": "status: wip\nproject: 0x" + "f" * 5000}
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        sh("git", "init", "-q", "-b", "main", cwd=self.dir)
+        self.commit({"Good.md": "---\ntitle: Good\n---\nA quokka. See [[Month]].\n", "Zoo/Last.md": "Another quokka.\n"})
+        st = self.st = kura.State.__new__(kura.State)
+        st.sites, st.sources = sites.build({"KURA_VAULTS": "personal=%s" % self.dir}, "", self.dir, "", "", "", "token")
+        st.default, st.by_name = st.sites[0], {x.name: x for x in st.sites}
+        st.index, st.loop_error, st.push = search.Index(), None, None
+        old = kura.state, kura.shell.SITES
+        self.addCleanup(lambda: (setattr(kura, "state", old[0]), setattr(kura.shell, "SITES", old[1])))
+        kura.state, kura.shell.SITES = st, st.sites
+
+    def commit(self, notes):
+        for rel, text in notes.items():
+            os.makedirs(os.path.dirname(os.path.join(self.dir, rel)), exist_ok=True)
+            with open(os.path.join(self.dir, rel), "w") as f:
+                f.write(text)
+        sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "add", "-A", cwd=self.dir)
+        sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x", cwd=self.dir)
+
+    def sync(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.st.sync()
+        return out.getvalue()
+
+    def titles(self):
+        return sorted(n["title"] for n in getj("/api/recent?limit=100")[1]["results"])
+
+    def test_a_note_that_cannot_be_read_is_skipped_and_named_at_start_and_later(self):
+        for start in (True, False):
+            for rel, front in self.BAD.items():
+                with self.subTest(rel, start=start):
+                    self.setUp()
+                    if not start:
+                        self.sync()
+                    self.commit({rel: "---\n%s\n---\nWords of a note.\n" % front})
+                    log = self.sync()
+                    self.assertEqual(self.titles(), ["Good", "Last"])
+                    self.assertIn(repr(rel), log)
+                    self.assertNotIn("Words of a note", log)
+                    st = getj("/api/status")[1]
+                    self.assertEqual((st["ready"], st["error"], st["notes"], st["vaults"]["personal"]["skipped"]), (True, None, 2, [rel]))
+                    self.assertEqual(getj("/api/vaults")[1]["vaults"][0]["skipped"], [rel])
+                    self.assertNotIn("Bad/", get("/api/status", user=None)[1])           # the open view names no note
+                    for path in ("/", "/recent", "/n/Good", "/search?q=quokka", "/api/search?q=quokka", "/feed.xml", "/api/tags"):
+                        self.assertEqual(get(path)[0], 200, path)
+                    self.commit({rel: "Now it reads.\n"})
+                    self.sync()
+                    self.assertEqual((len(self.titles()), getj("/api/status")[1]["vaults"]["personal"]["skipped"]), (3, []))
+
+    def test_reading_one_at_a_time_gives_what_vaultkit_gives(self):
+        from vaultkit import read_notes
+        self.commit({"Templates/T.md": "no", ".hidden/H.md": "no", "Good (phone conflict 1).md": "no", "B/Good.md": "---\ndate: 2026-01-01\n---\nx\n"})
+        os.symlink(os.path.join(self.dir, "Good.md"), os.path.join(self.dir, "Link.md"))
+        self.assertEqual(self.st.default.read_each(), read_notes(self.dir))
+
+    def test_a_failed_index_shows_and_is_tried_again_and_the_last_good_one_is_served(self):
+        self.sync()
+        self.commit({"New.md": "A third quokka.\n"})
+        for broken in ((self.st.default, "tended_dates"), (self.st.index, "rebuild")):
+            with mock.patch.object(*broken, side_effect=RuntimeError("no room")):
+                for _ in range(2):                                       # it stays, it isn't forgotten at the next sync
+                    self.sync()
+                    self.assertEqual(getj("/api/status")[1]["error"], "RuntimeError: no room", broken)
+                    self.assertEqual(json.loads(get("/api/status", user=None)[1])["error"], "sync failed")
+                    for path in ("/", "/n/Good", "/api/search?q=quokka", "/api/tags"):
+                        self.assertEqual(get(path)[0], 200, path)
+        self.assertEqual(self.titles(), ["Good", "Last"])
+        self.sync()                                                     # the same commit
+        self.assertEqual((self.titles(), getj("/api/status")[1]["error"]), (["Good", "Last", "New"], None))
 
 
 class ChangelogTest(unittest.TestCase):
@@ -2926,7 +3008,7 @@ class SharedVaultTest(unittest.TestCase):
         self.assertNotIn("team", json.dumps(st))
         self.assertNotIn("work", json.dumps(st))
         full = getj("/api/status")[1]                                      # the owner: a shared vault in full, a private one's error
-        self.assertEqual(sorted(full["vaults"]["team"]), ["error", "head", "notes", "synced_at"])
+        self.assertEqual(sorted(full["vaults"]["team"]), ["error", "head", "notes", "skipped", "synced_at"])
         self.assertEqual(full["vaults"]["team"]["notes"], 3)
         self.assertEqual(full["vaults"]["work"], {"error": None})
 

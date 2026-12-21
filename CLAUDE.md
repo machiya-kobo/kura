@@ -45,6 +45,7 @@ There is no linter. The tests start a real Kura on a random localhost port again
 
 - **machiya.js swaps `<main>` with search results as you type**, so `kura.js` delegates events and uses the `MutationObserver` instead of binding inside `<main>`.
 - **Rendered notes are cached** (`api.render`, 24 MB, keyed on the `Note` object so a sync can't serve a stale one); text answers are gzipped in `Handler.send`.
+- **One bad note never stops a vault**: `Site.source` leaves out a note it can't read and names it (the log, and `skipped` in `/api/status` and `/api/vaults`); only the sync thread builds an index (`Site.load`), and `Site.indexed` is set last, so a failed one is retried and its error stays.
 - **External links** (`api.note_links`) come from the rendered HTML before the sanitizer, never from inside `<code>`/`<pre>`, with Kura's own and the other rooms' hosts filtered per request.
 - **The Nogon push** (`app/push.py`) sends the default and shared vaults under their Kura URLs and reconciles what Nogon lost; failures about the caller or the moment (401, 403, 429, 5xx, unreachable) are retried, never recorded as the note's refusal.
 - **Sign-in and preferences** come from vaultkit; Kura's own setting (Preview Pane) is in `shell.APP_PREFS`, and `signin` answers go out through `Handler.reply`, never `send()`.

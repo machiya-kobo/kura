@@ -352,7 +352,7 @@ class State:
             if not head:
                 site.error = "no commit yet (clone or fetch failed; see the log)"
                 continue
-            if head != site.revision or not site.ready:
+            if head != site.indexed or not site.ready:          # a new commit, or one whose index failed
                 try:
                     self.read(site, head, times)
                 except Exception as err:        # this vault only, and its own error: /api/status shows it to who may read it
@@ -370,8 +370,7 @@ class State:
     def read(self, site, head, times):
         """Index one vault at commit `head`. `times`: this sync's changed_times, one per checkout with nested vaults."""
         started, src = time.monotonic(), site.checkout
-        site.revision = head
-        site.index()
+        site.load(head)
         group = [x.subdir for x in self.sites if x.checkout is src]
         if nested(group):                       # a file belongs to the longest subdir: only changed_times knows which
             if (id(src), head) not in times:
@@ -382,7 +381,7 @@ class State:
         self.index.rebuild(site.name, site, pages.visible(site))
         print("kura: indexed %d notes of %s at %s in %.1fs" % (
             self.index.counts[site.name], site.name, head[:10], time.monotonic() - started), flush=True)
-        site.ready = True
+        site.indexed, site.ready = head, True   # last: a failure anywhere above is tried again at the next sync
 
     def loop(self):
         while True:
@@ -799,7 +798,7 @@ class Handler(BaseHTTPRequestHandler):
         if owner:       # a private vault shows only its error here (/api/vaults, owner-gated, has the head and the count)
             out["vaults"] = {x.name: {"error": err(x.error, "sync failed")} if x.private else
                              {"head": x.head, "synced_at": x.synced_at, "notes": state.index.counts.get(x.name, 0),
-                              "error": err(x.error, "sync failed")} for x in seen}
+                              "error": err(x.error, "sync failed"), "skipped": x.skipped} for x in seen}
         else:           # no vault names for anyone not signed in, just a count (a failing vault still trips "error")
             out["vault_count"] = len(state.sites)
         out["push"], out["auth"] = push, AUTH
@@ -1027,7 +1026,8 @@ class Handler(BaseHTTPRequestHandler):
             counts = state.index.counts
             return self.send_json(200, {"vaults": [
                 {"name": x.name, "title": x.title, "default": x.default, "private": x.private, "obsidian": x.obsidian,
-                 "notes": counts.get(x.name, 0), "head": x.head, "synced_at": x.synced_at, "error": x.error}
+                 "notes": counts.get(x.name, 0), "head": x.head, "synced_at": x.synced_at, "error": x.error,
+                 "skipped": x.skipped}
                 for x in self.sites]})
         if path == "/api/offline":      # the service worker's pins: notes with offline: true, fetched ahead (never private)
             return self.send_json(200, {"urls": [g.prefix + "/n/" + quote(n.slug) for g in self.sites

@@ -19,12 +19,21 @@ import os
 import re
 
 from vaultkit import Git, Mirror, Vault, read_secret
+from vaultkit.front import PHONE_CONFLICT, _str, note_front
+from vaultkit.notes import SKIP_DIRS, Note, read_file, read_notes
 
 NAME_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*$")
 FLAGS = ("shared",)
 # "v" is the URL prefix; "default" and "shared" are words in an identity grant's vaults (vaultkit.identity), so a
 # vault with either name would be granted to every principal that may read the default or the shared vaults.
 RESERVED = ("v", "default", "shared")
+
+
+def check_note(rel, fm, text):
+    """Raise for a note that would break the index or an answer: every field Kura lists has to be readable and sendable
+    (front matter can hold a number too long to print, or half a character)."""
+    n = Note(rel, fm, text)
+    "\n".join([n.rel, n.title, n.planted, n.description, _str(fm.get("project"))] + n.tags).encode("utf-8")
 
 
 DEFAULT_NAME, DEFAULT_TITLE = "notes", "Notes"      # the one vault of an install without KURA_VAULTS
@@ -41,6 +50,58 @@ class Site(Vault):
         self.prefix = "" if default else "/v/" + name
         self.obsidian = obsidian or os.path.basename(subdir) or name
         self.head, self.synced_at, self.error, self.ready = "", None, None, False
+        self.indexed = ""               # the commit whose index finished (State.sync): any other is still to be read
+        self.skipped = []               # the notes that could not be read, by path: left out, the rest is served
+        self.notes, self.by_name, self.assets, self.backlinks, self.tended, self.tended_at = {}, {}, {}, {}, {}, {}
+
+    def load(self, head):
+        """Build the index at commit `head`. The one place that does: the sync thread's."""
+        self.revision = head
+        super().index()
+
+    def index(self):
+        """Called by vaultkit and the pages before they read. The index is what load() last finished: a request never
+        builds it, so one that failed can't fail the request too."""
+
+    def source(self):
+        """read_notes, minus the notes that can't be read (`skipped`): one bad note never stops the vault."""
+        self.skipped = []
+        try:
+            found = read_notes(self.root)
+        except Exception:               # it doesn't say which note: read them one at a time
+            found = self.read_each()
+        out = []
+        for rel, fm, text in found:
+            try:
+                check_note(rel, fm, text)
+            except Exception as err:
+                self.skip(rel, err)
+            else:
+                out.append((rel, fm, text))
+        return out
+
+    def read_each(self):
+        """What read_notes gives, in its order (the first note seen wins a wikilink name), without what fails."""
+        out = []
+        for dirpath, dirnames, filenames in os.walk(self.root):
+            dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in SKIP_DIRS]
+            for name in filenames:
+                if name.endswith(".md") and PHONE_CONFLICT not in name:
+                    full = os.path.join(dirpath, name)
+                    rel = os.path.relpath(full, self.root)
+                    try:
+                        text = read_file(full)          # None: a symlink or not a file, as in read_notes
+                        if text is not None:
+                            out.append((rel, note_front(text) or {}, text))
+                    except Exception as err:
+                        self.skip(rel, err)
+        return out
+
+    def skip(self, rel, err):
+        """Note a skipped note: its path, and the kind of error only (the message can quote the note)."""
+        rel = rel.encode("utf-8", "replace").decode("utf-8")
+        self.skipped.append(rel)
+        print("kura: skipped a note of %s that can't be read: %r (%s)" % (self.name, rel, type(err).__name__), flush=True)
 
 
 # A mirror's `git reset --hard` writes a reflog, which needs a committer identity; without one git looks up the host's
