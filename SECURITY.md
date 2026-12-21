@@ -10,7 +10,7 @@ You'll get an answer within a week, and a fix or a plan before anything is discl
 
 - **The owner gate:** reaching a note, the search or the API without being an allowed user (`KURA_USERS` and
   `Tailscale-User-Login`; with `KURA_AUTH=nogon`, a Nogon user in `KURA_NOGON_USERS` through the sign-in helper and
-  the `machiya_sso` cookie, `MACHIYA_SSO_COOKIE`). Only `/api/status` (the reduced view: no vault names) and
+  the `machiya_sso` cookie, `MACHIYA_SSO_COOKIE`). Only `/api/status` (the reduced view: no vault names, nothing about a private vault) and
   `/api/changelog` are open.
 - **The identity file** (`MACHIYA_IDENTITY_FILE`): a principal reading more than its grant: a vault its `kura`
   `vaults` doesn't name (an agent reaching a private vault above all), Kura without the `read` grant, an invalid

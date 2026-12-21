@@ -63,5 +63,10 @@ One line per request: who asked, the path and the status. An API line also names
 
 `/api/status` answers everyone, for monitoring, and so does `/api/changelog` (the first 64 KiB of
 [`app/CHANGELOG.md`](../app/CHANGELOG.md), for the Machiya landing page's recent deploys). Anyone but the owner gets
-`/api/status` without the repository URL, the folder or error details. A token gets the full answer, without the
-private vaults.
+`/api/status` without the repository URL, the folder or error details, and without the private vaults: `ready`, `error`
+and `vault_count` are about the default vault and the shared ones. A token gets the full answer, also without the private
+vaults.
+
+So a monitor that sends no credential doesn't see a private vault fail. The owner does: in the footer of that vault's
+pages, in the full `/api/status`, and in Kura's log, which has a line at every failed sync
+(`kura: sync of … failed: …` or `kura: indexing … failed: …`).

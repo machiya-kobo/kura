@@ -1205,7 +1205,7 @@ class VaultsTest(unittest.TestCase):
         self.assertEqual(sorted(st["vaults"]["personal"]), ["error", "head", "notes", "skipped", "synced_at"])
         kura.state.by_name["work"].error = "boom"
         try:
-            self.assertEqual(getj("/api/status")[1]["error"], "boom")     # any vault's error fails the probe
+            self.assertEqual(getj("/api/status")[1]["error"], "boom")     # any vault's error is in the owner's answer
         finally:
             kura.state.by_name["work"].error = None
 
@@ -1926,6 +1926,10 @@ class UnreadableNoteTest(unittest.TestCase):
                     self.sync()
                     self.assertEqual((len(self.titles()), getj("/api/status")[1]["vaults"]["personal"]["skipped"]), (3, []))
 
+    def test_a_vault_without_a_commit_is_in_the_log(self):
+        with mock.patch.object(self.st.default.checkout, "update"):
+            self.assertIn("kura: sync of personal failed: no commit yet", self.sync())
+
     def test_reading_one_at_a_time_gives_what_vaultkit_gives(self):
         from vaultkit import read_notes
         self.commit({"Templates/T.md": "no", ".hidden/H.md": "no", "Good (phone conflict 1).md": "no", "B/Good.md": "---\ndate: 2026-01-01\n---\nx\n"})
@@ -2184,7 +2188,7 @@ class NogonModeTest(unittest.TestCase):
             self.assertEqual(status, 200, headers)
             out = json.loads(body)
             self.assertNotIn("vaults", out)
-            self.assertEqual(out["vault_count"], 2)
+            self.assertEqual(out["vault_count"], 1)                         # a private vault isn't counted
             for name in ("work", "personal", "Work Notes"):
                 self.assertNotIn(name, body, headers)
             self.assertEqual((out["ready"], out["auth"]), (True, "nogon"))
@@ -2650,7 +2654,7 @@ class StatusViewTest(unittest.TestCase):
         self.assertNotIn("subdir", d)
         self.assertNotIn(REPO, body)                                     # no path of the checkout either
         self.assertEqual(sorted(d), ["auth", "error", "head", "notes", "push", "ready", "synced_at", "vault_count", "vaultkit", "version"])
-        self.assertEqual(d["vault_count"], 2)
+        self.assertEqual(d["vault_count"], 1)                            # the default vault: the private one isn't counted
         self.assertNotIn("work", body)                                   # no vault names, private or not, for a caller who is no owner
         self.assertNotIn("personal", body)
         self.assertIn('"ready": true', body)                             # what the monitoring probe matches on
@@ -2662,23 +2666,39 @@ class StatusViewTest(unittest.TestCase):
         self.assertIn("repo", owner)
 
     def test_error_texts_are_short_in_the_open_view(self):
-        work = kura.state.by_name["work"]
-        work.error = "RuntimeError: git fetch https://forge.example/team/private-vault.git failed in /srv/vault"
+        home, text = kura.state.default, "RuntimeError: git fetch https://forge.example/team/vault.git failed in /srv/vault"
+        home.error = text
         try:
             status, body = get("/api/status", user=None)
             self.assertEqual(status, 200)
             self.assertNotIn("forge.example", body)
             self.assertNotIn("/srv/vault", body)
             d = json.loads(body)
-            self.assertEqual(d["error"], "sync failed")                  # a vault's failure still trips the probe, unnamed
+            self.assertEqual(d["error"], "sync failed")                  # the failure still trips the probe, unnamed
             self.assertNotIn("vaults", d)
             self.assertIn('"error": "sync failed"', body)                # still trips a probe that looks for `"error": "`
             d = getj("/api/status")[1]                                   # the owner gets the text
-            self.assertIn("forge.example", d["error"])
-            self.assertEqual(d["vaults"]["work"]["error"], work.error)
+            self.assertEqual((d["error"], d["vaults"]["personal"]["error"]), (text, text))
         finally:
-            work.error = None
+            home.error = None
         self.assertIsNone(json.loads(get("/api/status", user=None)[1])["error"])
+
+    def test_a_private_vault_shows_in_no_field_of_the_open_view(self):
+        work, kept = kura.state.by_name["work"], [x for x in kura.state.sites if x.name != "work"]
+        with mock.patch.object(kura.state, "sites", kept):
+            without = get("/api/status", user=None)
+        for error, ready in ((None, True), ("RuntimeError: git fetch failed", True), ("no commit yet", False)):
+            with mock.patch.object(work, "error", error), mock.patch.object(work, "ready", ready):
+                for user in (None, "stranger@test"):
+                    self.assertEqual(get("/api/status", user=user), without, (error, user))
+                owner = getj("/api/status")[1]                           # the owner's view has it
+                self.assertEqual((owner["error"], owner["ready"], owner["vaults"]["work"]), (error, ready, {"error": error}))
+
+    def test_a_shared_vault_counts_in_the_open_view(self):
+        work = kura.state.by_name["work"]
+        with mock.patch.object(work, "private", False), mock.patch.object(work, "error", "boom"), mock.patch.object(work, "ready", False):
+            d = json.loads(get("/api/status", user=None)[1])
+        self.assertEqual((d["error"], d["ready"], d["vault_count"]), ("sync failed", False, 2))
 
     def test_the_push_error_is_short_too(self):
         class Stub:
@@ -3295,6 +3315,7 @@ class SharedVaultTest(unittest.TestCase):
                          [("personal", True, False), ("work", False, True), ("team", False, False)])
         st = json.loads(get("/api/status", user=None)[1])
         self.assertNotIn("vaults", st)                                     # the open view names no vault at all, shared or not
+        self.assertEqual(st["vault_count"], 2)                             # the default and the shared one
         self.assertNotIn("team", json.dumps(st))
         self.assertNotIn("work", json.dumps(st))
         full = getj("/api/status")[1]                                      # the owner: a shared vault in full, a private one's error
@@ -3502,7 +3523,7 @@ class IdentityTest(unittest.TestCase):
         view = json.loads(self.agent("/api/status")[2])
         self.assertNotIn("vaults", view)                                  # no vault names for a caller who isn't the owner
         self.assertNotIn("work", json.dumps(view))
-        self.assertEqual(view["vault_count"], 2)
+        self.assertEqual(view["vault_count"], 1)
 
     def test_an_agent_never_reads_a_private_vault(self):
         _, _, body = self.agent("/api/vaults")

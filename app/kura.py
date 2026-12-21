@@ -331,7 +331,7 @@ class State:
         return all(x.ready for x in self.sites)
 
     def error_in(self, seen):
-        """The first sync error among the vaults `seen` (the probe fails when any vault's last sync failed)."""
+        """The first sync error among the vaults `seen`, or the sync's own."""
         return next((x.error for x in seen if x.error), None) or self.loop_error
 
     def sync(self):
@@ -351,6 +351,7 @@ class State:
             head = src.head
             if not head:
                 site.error = "no commit yet (clone or fetch failed; see the log)"
+                print("kura: sync of %s failed: no commit yet" % site.name, flush=True)
                 continue
             if head != site.indexed or not site.ready:          # a new commit, or one whose index failed
                 try:
@@ -805,10 +806,12 @@ class Handler(BaseHTTPRequestHandler):
     def status(self, owner):
         """/api/status needs no identity (the probes read it), so the open view carries no configuration: no repo URL, no
         folder, and error texts reduced to "sync failed" / "push failed" (they can name hosts and paths), which still
-        fail a probe that looks for `"error": "`. A request that passes the owner gate gets the full answer, about
-        the vaults it may read: one it may not (a private vault, for a token) shows in no field."""
+        fail a probe that looks for `"error": "`. It is about the default and the shared vaults: a private one shows in
+        no field, not in the count, `ready` or `error` either (the log and the full answer have its errors). A request
+        that passes the owner gate gets the full answer, about the vaults it may read: one it may not (a private vault,
+        for a token) shows in no field."""
         d = state.default
-        seen = self.visible() if owner else state.sites
+        seen = self.visible() if owner else [x for x in state.sites if not x.private]
 
         def err(text, short):
             return text if owner or not text else short
@@ -826,8 +829,8 @@ class Handler(BaseHTTPRequestHandler):
             out["vaults"] = {x.name: {"error": err(x.error, "sync failed")} if x.private else
                              {"head": x.head, "synced_at": x.synced_at, "notes": state.index.counts.get(x.name, 0),
                               "error": err(x.error, "sync failed"), "skipped": x.skipped} for x in seen}
-        else:           # no vault names for anyone not signed in, just a count (a failing vault still trips "error")
-            out["vault_count"] = len(state.sites)
+        else:           # no vault names for anyone not signed in, just a count
+            out["vault_count"] = len(seen)
         out["push"], out["auth"] = push, AUTH
         return out
 
