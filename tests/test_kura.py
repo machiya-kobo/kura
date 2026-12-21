@@ -100,6 +100,24 @@ threading.Thread(target=SERVER.serve_forever, daemon=True).start()
 BASE = "http://127.0.0.1:%d" % SERVER.server_address[1]
 
 
+def new_index(test):
+    """A search.Index closed when `test` (a TestCase, or the class in setUpClass) is done: one left to the garbage
+    collector warns on stderr whenever that runs, also in the middle of a test that reads stderr."""
+    return closed_after(test, search.Index())
+
+
+def closed_after(test, it):
+    """`it`, an Index or a Push: its database is closed when `test` is done."""
+    (test.addClassCleanup if isinstance(test, type) else test.addCleanup)(it.db.close)
+    return it
+
+
+def source(*path):
+    """The text of a file in app/."""
+    with open(os.path.join(HERE, "..", "app", *path)) as f:
+        return f.read()
+
+
 def get(path, user="owner@test"):
     req = urllib.request.Request(BASE + path, headers={"Tailscale-User-Login": user} if user else {})
     try:
@@ -237,7 +255,7 @@ class NoteApiTest(unittest.TestCase):
         self.assertIn('<span class="meta"><span class="chip private">Work Notes</span>', body)   # the vault, as a state chip
         self.assertEqual(body.count('<li class="khd">'), 2)                  # Titles, Full Text: written in Title Case
         self.assertIn('<li class="khd">Full Text', body)
-        css = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "kura.css")).read()
+        css = source("static", "kura.css")
         self.assertNotIn("text-transform: uppercase", css)                    # headings are drawn as written (style guide, v0.27)
 
     def test_the_sidebar_is_rows_under_a_teal_heading(self):
@@ -248,7 +266,7 @@ class NoteApiTest(unittest.TestCase):
             self.assertIn('<h3 class="sidehead">Folders</h3>', body, path)
             self.assertNotIn('<h3 class="sechead">Folders', body, path)
             self.assertIn('<ul class="kfolds rows">', body, path)
-        css = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "kura.css")).read()
+        css = source("static", "kura.css")
         self.assertNotIn(".kfold:hover", css)                                  # one hover for every selectable row
         self.assertNotIn(".kn:hover { background", css)
 
@@ -263,7 +281,7 @@ class NoteApiTest(unittest.TestCase):
         self.assertIn('<nav class="nav">', top)
         self.assertIn('class="vaults"', tools)                                 # the chip is in the tools slot
         self.assertIn('<div class="searchrow"><form class="search searchbar"', after)
-        css = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "kura.css")).read()
+        css = source("static", "kura.css")
         self.assertIn("var(--hdr-h", css)
         self.assertNotIn("100dvh - 61px", css)                                 # the old guesses at the header's height
         self.assertNotIn("top: 64px", css)
@@ -995,7 +1013,7 @@ class RemoteImagesTest(unittest.TestCase):
         # the full page and the preview pane both go through note_parts, so both hold the image
         import inspect
         self.assertIn('remote_images="click"', inspect.getsource(pages.note_parts))
-        for call in re.findall(r"api\.render\(([^\n]*)\)", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "kura.py")).read()):
+        for call in re.findall(r"api\.render\(([^\n]*)\)", source("kura.py")):
             self.assertNotIn("click", call)
 
 
@@ -1230,7 +1248,7 @@ class VaultsTest(unittest.TestCase):
 
     def test_push_refuses_a_work_vault(self):
         import push
-        p = push.Push("http://127.0.0.1:9", os.path.join(TMP, "push-private.sqlite3"), "personal", "https://kura.test")
+        p = closed_after(self, push.Push("http://127.0.0.1:9", os.path.join(TMP, "push-private.sqlite3"), "personal", "https://kura.test"))
         work = kura.state.by_name["work"]
         with self.assertRaises(ValueError):
             p.run_once(work, kura.pages.visible(work))
@@ -1422,7 +1440,7 @@ class ExternalLinksTest(unittest.TestCase):
         site = made[0]
         st = kura.State.__new__(kura.State)
         st.sites, st.sources, st.default, st.by_name = made, srcs, site, {site.name: site}
-        st.index, st.loop_error, st.push = search.Index(), None, None
+        st.index, st.loop_error, st.push = new_index(self), None, None
         st.sync()
         got = [x["url"] for x in api.external_links(site, site.notes["Note.md"], "https://kura.test")]
         self.assertEqual(got, [
@@ -1449,7 +1467,7 @@ class ExternalLinksTest(unittest.TestCase):
         site = made[0]
         st = kura.State.__new__(kura.State)
         st.sites, st.sources, st.default, st.by_name = made, srcs, site, {site.name: site}
-        st.index, st.loop_error, st.push = search.Index(), None, None
+        st.index, st.loop_error, st.push = new_index(self), None, None
         st.sync()
         html = site.render(site.notes["Index.md"], "", False, mode="kura", prefix="")
         self.assertIn('href="/n/Tea"', html)
@@ -1479,7 +1497,7 @@ class ExternalLinksTest(unittest.TestCase):
         site = made[0]
         st = kura.State.__new__(kura.State)
         st.sites, st.sources, st.default, st.by_name = made, srcs, site, {site.name: site}
-        st.index, st.loop_error, st.push = search.Index(), None, None
+        st.index, st.loop_error, st.push = new_index(self), None, None
         st.sync()
         found = api.folder_links(site, "Reading", "https://kura.test", list(site.notes.values()))
         self.assertEqual([(n.rel, [x["url"] for x in links]) for n, links in found],
@@ -1804,7 +1822,7 @@ class UnreadableNoteTest(unittest.TestCase):
         st = self.st = kura.State.__new__(kura.State)
         st.sites, st.sources = sites.build({"KURA_VAULTS": "personal=%s" % self.dir}, "", self.dir, "", "", "", "token")
         st.default, st.by_name = st.sites[0], {x.name: x for x in st.sites}
-        st.index, st.loop_error, st.push = search.Index(), None, None
+        st.index, st.loop_error, st.push = new_index(self), None, None
         old = kura.state, kura.shell.SITES
         self.addCleanup(lambda: (setattr(kura, "state", old[0]), setattr(kura.shell, "SITES", old[1])))
         kura.state, kura.shell.SITES = st, st.sites
@@ -2369,12 +2387,11 @@ class TokenVaultsTest(unittest.TestCase):
         return nogonauth.NogonAuth("kura", NogonModeTest.SIGNIN, ["owner"], "https://kura.test", url, fallback=fallback,
                                    fallback_users=["owner@test"] if fallback == "tailscale" else (), fetch=self.helper)
 
-    @staticmethod
-    def state(vaults):
+    def state(self, vaults):
         st = kura.State.__new__(kura.State)
         st.sites, st.sources = sites.build({"KURA_VAULTS": vaults}, "", REPO, "personal", "", "", "token")
         st.default, st.by_name = st.sites[0], {x.name: x for x in st.sites}
-        st.index, st.loop_error, st.push = search.Index(), None, None
+        st.index, st.loop_error, st.push = new_index(self), None, None
         with contextlib.redirect_stdout(io.StringIO()):
             st.sync()
         return st
@@ -2506,7 +2523,7 @@ class TokenVaultsTest(unittest.TestCase):
         st.sites, st.sources = sites.build({"KURA_VAULTS": "personal=%s#personal, work:Work Notes=%s#work, team+shared:Team=%s#team"
                                             % (REPO, REPO, REPO)}, "", REPO, "personal", "", "", "token")
         st.default, st.by_name = st.sites[0], {x.name: x for x in st.sites}
-        st.index, st.loop_error, st.push = search.Index(), None, None
+        st.index, st.loop_error, st.push = new_index(self), None, None
         with mock.patch.object(st.by_name["work"], "source", side_effect=ValueError("Runbooks/Zebrafish deploy.md")), \
                 contextlib.redirect_stdout(io.StringIO()):
             st.sync()
@@ -2588,7 +2605,7 @@ class MirrorModeTest(unittest.TestCase):
         st = kura.State.__new__(kura.State)
         st.sites, st.sources = sites.build(env, "", dest, "personal", "", "", "token")
         st.default, st.by_name = st.sites[0], {x.name: x for x in st.sites}
-        st.index, st.loop_error, st.push = search.Index(), None, None
+        st.index, st.loop_error, st.push = new_index(self), None, None
         self.assertEqual(len(st.sources), 1)                      # one clone for two vaults
         st.sync()
         self.assertTrue(st.ready)
@@ -2604,7 +2621,7 @@ class MirrorModeTest(unittest.TestCase):
         st = kura.State.__new__(kura.State)
         st.sites, st.sources = made, srcs
         st.default, st.by_name = made[0], {"notes": made[0]}
-        st.index, st.loop_error, st.push = search.Index(), None, None
+        st.index, st.loop_error, st.push = new_index(self), None, None
         st.sync()
         self.assertEqual(st.index.count, 4)
 
@@ -2624,7 +2641,7 @@ class MirrorModeTest(unittest.TestCase):
         self.assertEqual((site.name, site.subdir, site.obsidian), ("notes", "", "notes"))
         st = kura.State.__new__(kura.State)
         st.sites, st.sources, st.default, st.by_name = made, srcs, site, {"notes": site}
-        st.index, st.loop_error, st.push = search.Index(), None, None
+        st.index, st.loop_error, st.push = new_index(self), None, None
         st.sync()
         self.assertEqual(st.index.count, 2)
         self.assertEqual(sorted(site.notes), ["Home.md", "Projects/Idea.md"])
@@ -2731,17 +2748,18 @@ class PushTest(unittest.TestCase):
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         FakeNogon.calls = []
         self.db = os.path.join(TMP, "push-%s.sqlite3" % self.id().rsplit(".", 1)[-1])
-        self.p = push.Push("http://127.0.0.1:%d" % self.srv.server_address[1], self.db, "personal", "https://kura.test")
+        self.p = closed_after(self, push.Push("http://127.0.0.1:%d" % self.srv.server_address[1], self.db, "personal", "https://kura.test"))
         self.notes = kura.pages.visible(kura.state.vault)
 
     def tearDown(self):
         self.srv.shutdown()
+        self.srv.server_close()
 
     def nogon_with(self, token_file):
         import push
         FakeNogon.calls, FakeNogon.tokens, FakeNogon.redirect = [], [], False
         db = os.path.join(TMP, "push-token-%s.sqlite3" % self.id().rsplit(".", 1)[-1])
-        return push.Push("http://127.0.0.1:%d" % self.srv.server_address[1], db, "personal", "https://kura.test", token_file)
+        return closed_after(self, push.Push("http://127.0.0.1:%d" % self.srv.server_address[1], db, "personal", "https://kura.test", token_file))
 
     def test_a_refusal_about_the_caller_is_retried_and_never_recorded_as_the_notes_own(self):
         import push
@@ -2812,9 +2830,10 @@ class PushTest(unittest.TestCase):
         self.addCleanup(setattr, StoringNogon, "document_status", 0)
         srv = kura.ThreadingHTTPServer(("127.0.0.1", 0), StoringNogon)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
         db = os.path.join(TMP, "reconcile-%s.sqlite3" % self.id().rsplit(".", 1)[-1])
-        return push.Push("http://127.0.0.1:%d" % srv.server_address[1], db, "personal", "https://kura.test")
+        return closed_after(self, push.Push("http://127.0.0.1:%d" % srv.server_address[1], db, "personal", "https://kura.test"))
 
     def run_all(self, p):
         v = kura.state.vault
@@ -2905,7 +2924,7 @@ class PushTest(unittest.TestCase):
     def test_the_check_runs_at_start_and_a_healthy_nogon_costs_nothing_more(self):
         p = self.reconciling()
         self.run_all(p)
-        fresh = type(p)(p.h.api, p.db.execute("PRAGMA database_list").fetchone()[2], "personal", "https://kura.test")
+        fresh = closed_after(self, type(p)(p.h.api, p.db.execute("PRAGMA database_list").fetchone()[2], "personal", "https://kura.test"))
         self.assertIsNone(fresh.reconciled)                                       # a restarted Kura checks once at start
         self.assertTrue(fresh.due())
         r, out = self.run_all(fresh)
@@ -3067,7 +3086,7 @@ class PushTest(unittest.TestCase):
         for status in (400, 500):
             with self.subTest(status), contextlib.redirect_stdout(io.StringIO()):
                 FakeNogon.delete_status = 0
-                p = push.Push(self.p.h.api, "%s-%d" % (self.db, status), "personal", "https://kura.test")
+                p = closed_after(self, push.Push(self.p.h.api, "%s-%d" % (self.db, status), "personal", "https://kura.test"))
                 p.reconcile_every, p.reconciled = 10 ** 9, time.time()
                 p.run_once(home, self.notes)
                 p.save_row("Projects/Lantern.md", old, "old", "ok")             # it was at another address
@@ -3082,7 +3101,7 @@ class PushTest(unittest.TestCase):
                     self.assertEqual((p.status()["docs"], p.status()["refused"]), (len(self.notes) + 1, 0))
                 else:                                                           # Nogon is struggling: nothing more was asked of it
                     self.assertEqual(p.rows()["Projects/Lantern.md"]["url"], old)
-                p = push.Push(self.p.h.api, "%s-%d" % (self.db, status), "personal", "https://kura.test")   # a restart
+                p = closed_after(self, push.Push(self.p.h.api, "%s-%d" % (self.db, status), "personal", "https://kura.test"))   # a restart
                 p.reconcile_every, p.reconciled = 10 ** 9, time.time()
                 FakeNogon.delete_status = 0
                 r = p.run(job, [])
@@ -3120,7 +3139,7 @@ class PushTest(unittest.TestCase):
 
     def test_unreachable_nogon_retries(self):
         import push
-        p = push.Push("http://127.0.0.1:9", self.db + "-down", "personal", "https://kura.test")
+        p = closed_after(self, push.Push("http://127.0.0.1:9", self.db + "-down", "personal", "https://kura.test"))
         r = p.run_once(kura.state.vault, self.notes)
         self.assertFalse(r["complete"])
         self.assertTrue(p.pending)
@@ -3144,9 +3163,9 @@ class SharedVaultTest(unittest.TestCase):
         st = kura.State.__new__(kura.State)
         st.sites, st.sources = sites.build(env, "", REPO, "personal", "", "", "token")
         st.default, st.by_name = st.sites[0], {x.name: x for x in st.sites}
-        st.index, st.loop_error = search.Index(), None
+        st.index, st.loop_error = new_index(cls), None
         cls.db = os.path.join(TMP, "push-shared.sqlite3")
-        st.push = push.Push("http://127.0.0.1:%d" % cls.nogon.server_address[1], cls.db, "personal", "https://kura.test")
+        st.push = closed_after(cls, push.Push("http://127.0.0.1:%d" % cls.nogon.server_address[1], cls.db, "personal", "https://kura.test"))
         cls.saved = kura.state, kura.shell.SITES
         kura.state, kura.shell.SITES = st, st.sites
         st.sync()
@@ -3156,6 +3175,7 @@ class SharedVaultTest(unittest.TestCase):
     def tearDownClass(cls):
         kura.state, kura.shell.SITES = cls.saved
         cls.nogon.shutdown()
+        cls.nogon.server_close()
 
     def test_flags(self):
         team, work = self.st.by_name["team"], self.st.by_name["work"]
@@ -3702,7 +3722,7 @@ class PrefsWithoutIdentityTest(unittest.TestCase):
         self.assertEqual(self.put({"prefs": {"theme": "night"}}, Tailscale_User_Login="stranger@test")[0], 403)
         self.assertEqual(get("/api/prefs", user=None)[0], 403)
         import sqlite3
-        with sqlite3.connect(kura.PREFS_DB) as db:
+        with contextlib.closing(sqlite3.connect(kura.PREFS_DB)) as db:
             keys = {r[0] for r in db.execute("SELECT principal FROM prefs")}
         self.assertEqual(keys, {identity.tailscale_uid("owner@test")})               # no email in the database
 
@@ -3742,6 +3762,8 @@ class PrefsWithoutIdentityTest(unittest.TestCase):
 
 def tearDownModule():
     SERVER.shutdown()
+    SERVER.server_close()
+    kura.state.index.db.close()
     shutil.rmtree(TMP, ignore_errors=True)
 
 
