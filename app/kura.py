@@ -170,6 +170,10 @@ def nogon_auth(env, bind, secure):
 
 
 NOGON = nogon_auth(os.environ, BIND, not PUBLIC_URL.startswith("http://"))
+# How a caller proved itself in nogon mode (Principal.via) -> who may read the private vaults too: the owner's browser,
+# Shiori's apps, and the Tailscale identity while sign-in is down or absent. Anything else, a token above all, gets the
+# default and the shared vaults (Handler.visible). A list of who may, so a new kind of credential starts without them.
+EVERY_VAULT = ("nogon", "app", "fallback", "tailscale")
 shell.SIGNIN = NOGON is not None       # pages carry the machiya-signin meta (a Sign Out row, a 401 goes to sign-in)
 
 
@@ -326,10 +330,9 @@ class State:
     def ready(self):
         return all(x.ready for x in self.sites)
 
-    @property
-    def error(self):
-        """The first vault's sync error (the probe fails when any vault's last sync failed)."""
-        return next((x.error for x in self.sites if x.error), None) or self.loop_error
+    def error_in(self, seen):
+        """The first sync error among the vaults `seen` (the probe fails when any vault's last sync failed)."""
+        return next((x.error for x in seen if x.error), None) or self.loop_error
 
     def sync(self):
         times = {}
@@ -350,20 +353,12 @@ class State:
                 site.error = "no commit yet (clone or fetch failed; see the log)"
                 continue
             if head != site.revision or not site.ready:
-                started = time.monotonic()
-                site.revision = head
-                site.index()
-                group = [x.subdir for x in self.sites if x.checkout is src]
-                if nested(group):               # a file belongs to the longest subdir: only changed_times knows which
-                    if (id(src), head) not in times:
-                        times[(id(src), head)] = changed_times(src.git.run, group)
-                    site.changed_at = times[(id(src), head)].get(site.subdir, {})
-                else:                           # vaultkit's one history walk already holds each note's commit time (0.28)
-                    site.changed_at = site.tended_at
-                self.index.rebuild(site.name, site, pages.visible(site))
-                print("kura: indexed %d notes of %s at %s in %.1fs" % (
-                    self.index.counts[site.name], site.name, head[:10], time.monotonic() - started), flush=True)
-                site.ready = True
+                try:
+                    self.read(site, head, times)
+                except Exception as err:        # this vault only, and its own error: /api/status shows it to who may read it
+                    site.error = "%s: %s" % (type(err).__name__, err)
+                    print("kura: indexing %s failed: %s" % (site.name, site.error), flush=True)
+                    continue
                 if not site.private and self.push:
                     self.push.pending = True
             site.head, site.synced_at, site.error = head, int(time.time()), None
@@ -371,6 +366,23 @@ class State:
         if self.push and self.push.due() and self.default.ready:
             self.push.run([(x, pages.visible(x), x.head) for x in self.sites if not x.private and x.ready],
                           [x.name for x in self.sites if x.shared])
+
+    def read(self, site, head, times):
+        """Index one vault at commit `head`. `times`: this sync's changed_times, one per checkout with nested vaults."""
+        started, src = time.monotonic(), site.checkout
+        site.revision = head
+        site.index()
+        group = [x.subdir for x in self.sites if x.checkout is src]
+        if nested(group):                       # a file belongs to the longest subdir: only changed_times knows which
+            if (id(src), head) not in times:
+                times[(id(src), head)] = changed_times(src.git.run, group)
+            site.changed_at = times[(id(src), head)].get(site.subdir, {})
+        else:                                   # vaultkit's one history walk already holds each note's commit time (0.28)
+            site.changed_at = site.tended_at
+        self.index.rebuild(site.name, site, pages.visible(site))
+        print("kura: indexed %d notes of %s at %s in %.1fs" % (
+            self.index.counts[site.name], site.name, head[:10], time.monotonic() - started), flush=True)
+        site.ready = True
 
     def loop(self):
         while True:
@@ -517,9 +529,14 @@ class Handler(BaseHTTPRequestHandler):
         return identity.ambient(AUTH, self.headers) if self.allowed() else None
 
     def visible(self):
-        """The vaults this request may read: every vault without an identity file, else the principal's grant
-        (vaultkit.identity Principal.vaults: "*", or vault names plus "default" and "shared"). A private vault is
-        readable only when named."""
+        """The vaults this request may read. With an identity file: the principal's grant (vaultkit.identity
+        Principal.vaults: "*", or vault names plus "default" and "shared"); a private vault only when named. In nogon
+        mode: every vault for EVERY_VAULT's callers, never a private one for a token. Else every vault."""
+        if NOGON is not None:
+            p = self.nogon().principal
+            if p is None:
+                return []
+            return [x for x in state.sites if not x.private or p.via in EVERY_VAULT]
         if IDENTITY is None:
             return list(state.sites)
         scope = self.who().principal.vaults("kura")
@@ -736,23 +753,27 @@ class Handler(BaseHTTPRequestHandler):
     def status(self, owner):
         """/api/status needs no identity (the probes read it), so the open view carries no configuration: no repo URL, no
         folder, and error texts reduced to "sync failed" / "push failed" (they can name hosts and paths), which still
-        fail a probe that looks for `"error": "`. A request that passes the owner gate gets the full answer."""
+        fail a probe that looks for `"error": "`. A request that passes the owner gate gets the full answer, about
+        the vaults it may read: one it may not (a private vault, for a token) shows in no field."""
         d = state.default
+        seen = self.visible() if owner else state.sites
 
         def err(text, short):
             return text if owner or not text else short
         push = state.push.status() if state.push else "off"
         if owner is False and isinstance(push, dict):
             push = dict(push, error=err(push.get("error"), "push failed"))
+        elif isinstance(push, dict) and any(x.prefix + "/" in unquote(push.get("error") or "") for x in state.sites if x not in seen):
+            push = dict(push, error="push failed")      # withdrawing a vault made private: Nogon's answer may quote its URLs
         out = {"head": d.head, "synced_at": d.synced_at, "notes": state.index.counts.get(d.name, 0),
-               "ready": state.ready, "version": VERSION, "vaultkit": vaultkit_version()}
+               "ready": all(x.ready for x in seen), "version": VERSION, "vaultkit": vaultkit_version()}
         if owner:
             out.update(repo=safe_url(REPO_URL) or REPO_DIR, subdir=d.subdir)
-        out["error"] = err(state.error, "sync failed")
+        out["error"] = err(state.error_in(seen), "sync failed")
         if owner:       # a private vault shows only its error here (/api/vaults, owner-gated, has the head and the count)
             out["vaults"] = {x.name: {"error": err(x.error, "sync failed")} if x.private else
                              {"head": x.head, "synced_at": x.synced_at, "notes": state.index.counts.get(x.name, 0),
-                              "error": err(x.error, "sync failed")} for x in state.sites}
+                              "error": err(x.error, "sync failed")} for x in seen}
         else:           # no vault names for anyone not signed in, just a count (a failing vault still trips "error")
             out["vault_count"] = len(state.sites)
         out["push"], out["auth"] = push, AUTH

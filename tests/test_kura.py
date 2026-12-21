@@ -1743,13 +1743,15 @@ SID = "mhs_" + "A" * 43                     # a sign-in id the fake helper knows
 SID_OTHER = "mhs_" + "B" * 43               # a Nogon account that isn't the owner's
 SID_STRANGER = "mhs_" + "C" * 43            # one the helper has never seen
 NOGON_TOKEN = "owner-token-for-tests"
+ROOM_TOKEN = "mht_" + "T" * 43              # a room token: a script's or an agent's
 
 
 class FakeHelper:
     """nogon-login's /v1/check, /healthz and /v1/signout, as nogonauth.NogonAuth's `fetch`."""
+    ROOM = None                             # the room a room session (mhr_) belongs to
 
     def __init__(self):
-        self.sessions = {SID: "owner", SID_OTHER: "someone"}
+        self.sessions = {SID: "owner", SID_OTHER: "someone", ROOM_TOKEN: "owner"}
         self.tokens = {NOGON_TOKEN: "owner"}
         self.down = False
         self.calls = []
@@ -1763,7 +1765,7 @@ class FakeHelper:
             return 200, b"{}"
         who = self.sessions.get(headers.get("X-Machiya-Session", "")) or self.tokens.get(headers.get("X-Access-Token", ""))
         if path == "/v1/check":
-            return (200, json.dumps({"username": who, "user_id": 7, "prefs": self.prefs if who == "owner" else {}}).encode()) \
+            return (200, json.dumps({"username": who, "user_id": 7, "room": self.ROOM, "prefs": self.prefs if who == "owner" else {}}).encode()) \
                 if who else (401, b"{}")
         if path == "/v1/prefs":
             if not who:
@@ -1839,13 +1841,15 @@ class NogonModeTest(unittest.TestCase):
         self.assertEqual(self.call("/api/search?q=tea", tailscale=False)[0], 401)
         self.assertEqual(self.call("/api/prefs", method="PUT", body=b"{}", headers={"Content-Length": "2"})[0], 401)
 
-    def test_a_nogon_session_a_token_and_an_app_id_open_it_and_the_owner_sees_every_vault(self):
-        for headers in (self.cookie(), {"X-Access-Token": NOGON_TOKEN}, {"Authorization": "Bearer " + NOGON_TOKEN},
-                        {"Authorization": "Bearer " + SID}):
+    def test_a_nogon_session_a_token_and_an_app_id_open_it_and_only_a_token_has_no_private_vault(self):
+        every, open_ones = ["personal", "work"], ["personal"]
+        for headers, vaults in ((self.cookie(), every), ({"Authorization": "Bearer " + SID}, every),
+                                ({"X-Access-Token": NOGON_TOKEN}, open_ones), ({"Authorization": "Bearer " + NOGON_TOKEN}, open_ones),
+                                ({"Authorization": "Bearer " + ROOM_TOKEN}, open_ones)):
             self.assertEqual(self.call("/", headers=headers, tailscale=False)[0], 200, headers)
             status, _, body = self.call("/api/vaults", headers=headers)
             self.assertEqual(status, 200, headers)
-            self.assertEqual({v["name"] for v in json.loads(body)["vaults"]} >= {"personal", "work"}, True, headers)
+            self.assertEqual([v["name"] for v in json.loads(body)["vaults"]], vaults, headers)
             self.assertEqual(self.call("/api/search?q=tea", headers=headers)[0], 200, headers)
         status, _, body = self.call("/", headers=self.cookie())
         self.assertIn('<meta name="machiya-signin" content="/signout">', body)    # a Sign Out row; a 401 goes to sign-in
@@ -2147,6 +2151,169 @@ class NogonFallbackTest(NogonModeTest):
         self.helper.down = True
         self.assertEqual(self.call("/")[0], 503)                           # fallback none: the listed login opens nothing
         self.assertEqual(self.call("/api/status", tailscale=False)[0], 200)
+
+
+class TokenVaultsTest(unittest.TestCase):
+    """KURA_AUTH=nogon, through vaultkit's own resolve with a fake helper: a token reads the default and the shared
+    vaults, and a private vault answers it exactly like one that doesn't exist, on every path. The owner's browser,
+    Shiori's apps and the Tailscale fallback keep every vault; signed out, nobody reads anything."""
+    VAULTS = "personal=%s#personal, team+shared:Team=%s#team" % (REPO, REPO)
+    TOKEN = {"Authorization": "Bearer " + ROOM_TOKEN}
+    PATHS = ["/", "/recent", "/t/", "/t/topic/client", "/f/", "/f/Runbooks", "/settings", "/offline", "/sw.js",
+             "/manifest.webmanifest", "/feed.xml", "/feed.xml?q=zebrafish", "/feed.xml?q=vault:work", "/search",
+             "/search?q=zebrafish", "/search?q=zebrafish&vaults=all", "/search?q=lantern&vaults=all",
+             "/search?q=vault:work+lantern&vaults=all", "/n/Projects/Lantern", "/n/Runbooks/Zebrafish%20deploy",
+             "/preview/Lantern", "/a/wpic.png", "/v/team/", "/v/team/search?q=lantern&vaults=all", "/v/team/n/Lantern",
+             "/v/work", "/v/work/", "/v/work/recent", "/v/work/t/topic/client", "/v/work/f/Runbooks", "/v/work/n/Lantern",
+             "/v/work/n/Runbooks/Zebrafish%20deploy", "/v/work/n/Nope", "/v/work/preview/Lantern", "/v/work/a/wpic.png",
+             "/v/work/search?q=zebrafish", "/v/work/feed.xml", "//v/work/n/Lantern", "/%76/work/n/Lantern", "/V/work/",
+             "/api/vaults", "/api/offline", "/api/recent", "/api/recent?vault=all&limit=100", "/api/recent?vault=work",
+             "/api/search?q=zebrafish", "/api/search?q=zebrafish&vault=all", "/api/search?q=zebrafish&vault=work",
+             "/api/search?q=vault:work+lantern&vault=all", "/api/search?q=lantern&vault=all&sort=changed",
+             "/api/search?q=x&vault=personal,work", "/api/search?q=x&vault=WORK", "/api/search?q=x&vault=work,all",
+             "/api/tags?vault=work", "/api/tags?vault=work,personal", "/api/folders?vault=work", "/api/links?vault=work&folder=Runbooks",
+             "/api/note?vault=work&path=Lantern.md", "/api/note?path=Runbooks/Zebrafish%20deploy.md",
+             "/api/notes?vault=work&paths=Lantern.md",
+             "/api/notes?urls=https://kura.test/v/work/n/Lantern,https://kura.test/%2576/work/n/Lantern",
+             "/api/nope?vault=work", "/api/status"]
+
+    def setUp(self):
+        self.helper = FakeHelper()
+        old = kura.AUTH, kura.NOGON, kura.ORIGINS, kura.shell.SIGNIN, kura.state, kura.shell.SITES
+        self.addCleanup(lambda: self.put(*old))
+        self.full = self.state(self.VAULTS + ", work:Work Notes=%s#work" % REPO)
+        self.without = self.state(self.VAULTS)
+        self.put("nogon", self.auth("tailscale"), ("https://kura.test",), True, self.full, self.full.sites)
+
+    @staticmethod
+    def put(auth, nogon, origins, signin, state, shown):
+        kura.AUTH, kura.NOGON, kura.ORIGINS, kura.shell.SIGNIN = auth, nogon, origins, signin
+        kura.state, kura.shell.SITES = state, shown
+
+    def auth(self, fallback, url="http://helper.test"):
+        return nogonauth.NogonAuth("kura", NogonModeTest.SIGNIN, ["owner"], "https://kura.test", url, fallback=fallback,
+                                   fallback_users=["owner@test"] if fallback == "tailscale" else (), fetch=self.helper)
+
+    @staticmethod
+    def state(vaults):
+        st = kura.State.__new__(kura.State)
+        st.sites, st.sources = sites.build({"KURA_VAULTS": vaults}, "", REPO, "personal", "", "", "token")
+        st.default, st.by_name = st.sites[0], {x.name: x for x in st.sites}
+        st.index, st.loop_error, st.push = search.Index(), None, None
+        with contextlib.redirect_stdout(io.StringIO()):
+            st.sync()
+        return st
+
+    def use(self, st):
+        kura.state, kura.shell.SITES = st, st.sites
+
+    def ask(self, path, headers):
+        """What a client can compare: the status, the headers that vary, and the body without its clock."""
+        status, h, body = as_(path, **headers)
+        body = re.sub(r'"(took_ms|synced_at)": \d+', r'"\1": 0', body)
+        body = re.sub(r"synced (\w+) (just now|\d+ \w+ ago)", r"synced \1", body)
+        return status, {k: h[k] for k in ("Content-Type", "Cache-Control", "Location", "Vary")}, body
+
+    def same(self, paths):
+        """Every path answers the token as it would in a Kura that has no private vault."""
+        got = {}
+        for st in (self.full, self.without):
+            self.use(st)
+            got[st] = [self.ask(p, self.TOKEN) for p in paths]
+        self.use(self.full)
+        for path, a, b in zip(paths, got[self.full], got[self.without]):
+            self.assertEqual(a, b, path)
+        return got[self.full]
+
+    def test_a_private_vault_answers_a_token_like_one_that_does_not_exist(self):
+        for path, (status, _, body) in zip(self.PATHS, self.same(self.PATHS)):
+            self.assertNotIn("Work Notes", body, path)
+            self.assertNotIn("Zebrafish runbook", body, path)
+            self.assertNotIn(status, (401, 500, 503), path)
+        self.assertEqual([v["name"] for v in json.loads(self.ask("/api/vaults", self.TOKEN)[2])["vaults"]], ["personal", "team"])
+        self.assertEqual(json.loads(self.ask("/api/search?q=okapi&vault=team", self.TOKEN)[2])["total"], 2)    # shared: read
+
+    def test_a_browser_an_app_and_the_fallback_keep_every_vault(self):
+        room = "mhr_" + "R" * 43                        # this room's own cookie, and the shared one before it
+        self.helper.sessions[room] = "owner"
+        with mock.patch.object(FakeHelper, "ROOM", "https://kura.test"):
+            for headers in ({"Cookie": "__Host-machiya_sso_kura=" + room}, {"Cookie": "machiya_sso=" + SID}, {"Authorization": "Bearer " + SID}):
+                self.reads_every_vault(headers)
+        self.helper.down = True
+        kura.NOGON = self.auth("tailscale")             # nobody answers: the listed Tailscale login
+        self.reads_every_vault({"Tailscale-User-Login": "owner@test"})
+        kura.NOGON = self.auth("tailscale", url="")     # no helper at all: the Tailscale identity only
+        self.reads_every_vault({"Tailscale-User-Login": "owner@test"})
+
+    def reads_every_vault(self, headers):
+        self.assertEqual([v["name"] for v in json.loads(self.ask("/api/vaults", headers)[2])["vaults"]],
+                         ["personal", "team", "work"], headers)
+        self.assertEqual(self.ask("/v/work/n/Runbooks/Zebrafish%20deploy", headers)[0], 200, headers)
+        self.assertEqual(json.loads(self.ask("/api/search?q=zebrafish&vault=all", headers)[2])["total"], 1, headers)
+        self.assertIn('href="/v/work/"', self.ask("/", headers)[2], headers)
+
+    def test_a_kind_of_credential_kura_does_not_know_gets_no_private_vault(self):
+        real = nogonauth.NogonAuth._resolve
+
+        def renamed(auth, headers, is_page, path):
+            res = real(auth, headers, is_page, path)
+            res.principal.via = "something-new"
+            return res
+        with mock.patch.object(nogonauth.NogonAuth, "_resolve", renamed):
+            self.assertEqual(self.ask("/v/work/n/Lantern", {"Cookie": "machiya_sso=" + SID})[0], 404)
+            self.assertNotIn("work", self.ask("/api/vaults", {"Cookie": "machiya_sso=" + SID})[2])
+
+    def test_signed_out_reads_nothing(self):
+        for headers in ({}, {"Authorization": "Bearer mht_" + "X" * 43}, {"Tailscale-User-Login": "owner@test"}):
+            for path in ("/api/vaults", "/api/search?q=zebrafish&vault=work", "/api/note?vault=work&path=Lantern.md"):
+                status, _, body = self.ask(path, headers)
+                self.assertEqual(status, 401, (path, headers))
+                self.assertNotIn("Zebrafish", body)
+            self.assertIn(self.ask("/v/work/n/Lantern", headers)[0], (302, 401), headers)
+            self.assertNotIn("Work Notes", self.ask("/api/status", headers)[2])
+
+    def test_a_tokens_status_is_full_but_for_the_private_vaults(self):
+        class Push:
+            error = None
+
+            def status(self):
+                return {"docs": 7, "missing": 0, "complete": True, "error": self.error}
+
+            def due(self):
+                return False
+        self.full.push = self.without.push = Push()
+        work = self.full.by_name["work"]
+        for error, ready in ((None, True), ("RuntimeError: git fetch of work-notes failed", True), ("KeyError: 'Lantern'", False)):
+            work.error, work.ready = error, ready
+            st = json.loads(self.same(["/api/status"])[0][2])
+            self.assertEqual((st["error"], st["ready"], sorted(st["vaults"])), (None, True, ["personal", "team"]))
+            self.assertEqual(st["push"], {"docs": 7, "missing": 0, "complete": True, "error": None})        # what a metrics job reads
+            self.assertIn("repo", st)
+            owner = json.loads(self.ask("/api/status", {"Cookie": "machiya_sso=" + SID})[2])
+            self.assertEqual((owner["error"], owner["ready"], owner["vaults"]["work"]["error"]), (error, ready, error))
+        work.error, work.ready = None, True
+        self.full.by_name["team"].error = self.without.by_name["team"].error = "RuntimeError: team fetch failed"
+        self.assertEqual(json.loads(self.same(["/api/status"])[0][2])["error"], "RuntimeError: team fetch failed")
+        Push.error = "nogon unreachable: timed out"
+        self.assertEqual(json.loads(self.ask("/api/status", self.TOKEN)[2])["push"]["error"], Push.error)
+        Push.error = 'HTTP 500: can\'t delete url:"https://kura.test/v/work/n/Lantern"'         # a vault made private, being withdrawn
+        self.assertEqual(json.loads(self.ask("/api/status", self.TOKEN)[2])["push"]["error"], "push failed")
+        self.assertEqual(json.loads(self.ask("/api/status", {"Cookie": "machiya_sso=" + SID})[2])["push"]["error"], Push.error)
+
+    def test_a_private_vault_that_cannot_be_indexed_is_no_news_to_a_token(self):
+        """Its failure is its own error, not the whole Kura's, and the vaults after it are still read."""
+        st = kura.State.__new__(kura.State)
+        st.sites, st.sources = sites.build({"KURA_VAULTS": "personal=%s#personal, work:Work Notes=%s#work, team+shared:Team=%s#team"
+                                            % (REPO, REPO, REPO)}, "", REPO, "personal", "", "", "token")
+        st.default, st.by_name = st.sites[0], {x.name: x for x in st.sites}
+        st.index, st.loop_error, st.push = search.Index(), None, None
+        with mock.patch.object(st.by_name["work"], "source", side_effect=ValueError("Runbooks/Zebrafish deploy.md")), \
+                contextlib.redirect_stdout(io.StringIO()):
+            st.sync()
+        self.full = st
+        self.same(["/api/status", "/api/vaults", "/", "/v/team/", "/v/work/", "/api/recent?vault=all", "/api/recent?vault=work"])
+        owner = json.loads(self.ask("/api/status", {"Cookie": "machiya_sso=" + SID})[2])
+        self.assertEqual(owner["vaults"]["work"], {"error": "ValueError: Runbooks/Zebrafish deploy.md"})
 
 
 class StatusViewTest(unittest.TestCase):

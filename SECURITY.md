@@ -15,6 +15,8 @@ You'll get an answer within a week, and a fix or a plan before anything is discl
 - **The identity file** (`MACHIYA_IDENTITY_FILE`): a principal reading more than its grant: a vault its `kura`
   `vaults` doesn't name (an agent reaching a private vault above all), Kura without the `read` grant, an invalid
   token or session accepted, or a vault it may not read answering differently from one that doesn't exist.
+- **A token in nogon mode** (`KURA_AUTH=nogon`): reading a private vault, or a private vault answering a token
+  differently from one that doesn't exist.
 - **Sign-in, pairing and preferences** (with an identity file): a session cookie set or cleared by a cross-site
   request (`POST /signin`, `POST /signout`), a `/signin` `next` that leaves Kura, a password, token secret or hash in
   a page, an answer or a log, a pairing code accepted after it expired (a code

@@ -48,6 +48,8 @@ identity file.
   its way out.)
 - A caller that isn't a browser sends a room token (`Authorization: Bearer mht_…`, minted on the helper, good only for
   the apps it names) in place of Nogon's own token.
+- A token reads the default vault and the shared ones, never a private vault: to a token, a private vault answers like
+  one that doesn't exist. Your browser, Shiori's apps and the Tailscale fallback read every vault.
 
 See [Machiya's identity guide](https://github.com/machiya-kobo/machiya/blob/main/docs/identity.md#nogon-sign-in-authnogon).
 
@@ -55,4 +57,5 @@ See [Machiya's identity guide](https://github.com/machiya-kobo/machiya/blob/main
 
 `/api/status` answers everyone, for monitoring, and so does `/api/changelog` (the first 64 KiB of
 [`app/CHANGELOG.md`](../app/CHANGELOG.md), for the Machiya landing page's recent deploys). Anyone but the owner gets
-`/api/status` without the repository URL, the folder or error details.
+`/api/status` without the repository URL, the folder or error details. A token gets the full answer, without the
+private vaults.
