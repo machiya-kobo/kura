@@ -39,7 +39,8 @@ There is no linter. The tests start a real Kura on a random localhost port again
 - **A client that never sends `vault` gets the default vault only**, and `vault:x` in a query only narrows what the `vault` parameter allows; `DefaultVaultOnlyTest` guards this, so extend it for every new endpoint.
 - **A new endpoint needs a test for the private-vault case** (does it stay out?) and, where it differs, the shared one.
 - **A private vault is `Cache-Control: no-store`, network-only in the service worker, never in a feed, `/api/offline` or a Nogon push, and has no `external_links`**; neither private nor shared vaults get Niwa or Konbini links.
-- A note's identity is `(vault, path)`; the search index is one in-memory FTS5 table with a `vault` column, rebuilt when a vault's synced commit changes.
+- A note's identity is `(vault, path)`; the search index is in memory (FTS5, a `vault` column), rebuilt when a vault's synced commit changes.
+- **bm25 counts the words of a whole table**, so a caller who may not read every vault searches a table with only the vaults it may read (`search.Index.table`): always pass `readable=self.names` to `Index.search`.
 
 ## Parts that surprise
 

@@ -15,7 +15,7 @@
 - `app/kura.py`: the server: settings, the sync loop, routes, the owner gate and the API
 - `app/pages.py`: the reader pages; every page takes the vault (`g`, a `sites.Site`) and builds its links with `g.prefix`
 - `app/sites.py`: the vaults: `KURA_VAULTS` parsing, `Site` (a [vaultkit](https://github.com/machiya-kobo/machiya/blob/main/docs/vaultkit.md) `Vault` with a name, title, prefix, and whether it's shared or private) and the shared checkouts
-- `app/search.py`: the FTS5 index (one table, a `vault` column) and the query syntax
+- `app/search.py`: the FTS5 index (a table of every vault, and one for each narrower set of vaults a caller may read) and the query syntax
 - `app/api.py`: JSON shapes, card links, the HTML sanitizer for `/api/note`, and RSS
 - `app/push.py`: the vault push into Nogon
 - `app/shell.py`: Kura's room on the shared shell (`vaultkit.shell`): tabs, glyphs, the manifest, the service worker's settings, `/settings`

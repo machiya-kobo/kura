@@ -987,7 +987,7 @@ class Handler(BaseHTTPRequestHandler):
             hits, total, err = [], 0, ""
             if q:
                 try:
-                    total, rows, _ = state.index.search(q, limit=50, vaults=names)
+                    total, rows, _ = state.index.search(q, limit=50, vaults=names, readable=self.names)
                     hits = [(state.by_name[v], state.by_name[v].notes.get(rel),
                              snip.replace(search.HIT_OPEN, "").replace(search.HIT_CLOSE, "") if snip else None)
                             for v, rel, snip in rows]
@@ -1084,7 +1084,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(400, {"error": "sort is relevance or changed"})
             try:
                 total, rows, took = state.index.search(q, sort, limit, offset, (query.get("tag") or [""])[0],
-                                                       (query.get("folder") or [""])[0], names)
+                                                       (query.get("folder") or [""])[0], names, self.names)
             except ValueError as e:
                 return self.send_json(400, {"error": str(e)})
             results = [api.note_json(base, state.by_name[v], state.by_name[v].notes[rel], snip or "")
@@ -1156,7 +1156,7 @@ class Handler(BaseHTTPRequestHandler):
         q, tag, folder = ((query.get(k) or [""])[0] for k in ("q", "tag", "folder"))
         if q or tag or folder:
             try:
-                _, rows, _ = state.index.search(q, "changed", 50, 0, tag, folder, [g.name])
+                _, rows, _ = state.index.search(q, "changed", 50, 0, tag, folder, [g.name], self.names)
             except ValueError as e:
                 return self.send_json(400, {"error": str(e)})
             rels = [r for _, r, _ in rows]

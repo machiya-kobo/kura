@@ -219,6 +219,66 @@ class SearchApiTest(unittest.TestCase):
         self.assertEqual(get("/api/search?q=x&sort=nope")[0], 400)
 
 
+class IndexTablesTest(unittest.TestCase):
+    """search.Index keeps one FTS table for every set of vaults somebody may read."""
+
+    class Note:
+        planted, tags = "2026-01-01", ()
+
+        def __init__(self, rel, text):
+            self.rel, self.title, self.text = rel, rel[:-3], text
+
+    class Vault:
+        tended = {}
+
+    def setUp(self):
+        self.ix = new_index(self)
+        for name in "abcd":
+            self.put(name, "tea in %s" % name)
+
+    def put(self, name, text):
+        self.ix.rebuild(name, self.Vault(), [self.Note("N.md", text)])
+
+    def found(self, q, vaults, readable=None):
+        return sorted(v for v, _, _ in self.ix.search(q, vaults=vaults, readable=readable)[1])
+
+    def rows(self, table):
+        return sorted(r[0] for r in self.ix.db.execute("SELECT vault FROM " + table))
+
+    def test_a_table_holds_the_readable_vaults_and_no_other(self):
+        self.assertEqual(self.found("tea", "abcd"), list("abcd"))
+        self.assertEqual(self.ix.tables, {})                                 # who reads everything uses the one there is
+        self.assertEqual(self.found("tea", "a", "ab"), ["a"])
+        self.assertEqual(self.found("tea", "b", "ab"), ["b"])                # the same readers, the same table
+        self.assertEqual([self.rows(t) for t in self.ix.tables.values()], [["a", "b"]])
+        self.assertEqual(self.found("tea", "ac", "ab"), ["a"])               # never more than the readable ones
+        self.assertEqual(self.found("-coffee", "ac", "ab"), ["a"])           # nor without a word to rank
+        self.assertEqual(self.found("tea", "c", ()), [])
+        self.assertEqual(self.found("tea", "c"), ["c"])                      # not said: the vaults searched
+
+    def test_a_vault_indexed_again_or_later_is_in_every_table_that_has_it(self):
+        self.found("tea", "a", "abe")
+        self.found("tea", "c", "c")
+        self.put("b", "coffee")
+        self.put("e", "coffee")
+        self.assertEqual(self.found("coffee", "abe", "abe"), ["b", "e"])
+        self.assertEqual(self.found("tea", "abe", "abe"), ["a"])
+        self.assertEqual([self.rows(t) for t in self.ix.tables.values()], [["c"], ["a", "b", "e"]])
+
+    def test_equal_hits_keep_their_order(self):
+        for name in "ba":                                                    # b's row comes first
+            self.put(name, "coffee")
+        self.assertEqual([v for v, _, _ in self.ix.search("coffee", vaults="ab")[1]], ["a", "b"])
+
+    def test_the_tables_are_bounded(self):
+        with mock.patch.object(search, "MAX_TABLES", 2):
+            for readable in ("a", "b", "a", "c", "d", "a"):
+                self.assertEqual(self.found("tea", readable, readable), [readable])
+        self.assertEqual([sorted(k) for k in self.ix.tables], [["d"], ["a"]])
+        made = [r[0] for r in self.ix.db.execute("SELECT name FROM sqlite_master WHERE sql LIKE 'CREATE VIRTUAL%'")]
+        self.assertEqual(sorted(made), sorted(["fts"] + list(self.ix.tables.values())))
+
+
 class NoteApiTest(unittest.TestCase):
     def test_note_is_sanitized_and_absolute(self):
         status, d = getj("/api/note?path=Projects/Lantern.md")
@@ -2442,6 +2502,52 @@ class TokenVaultsTest(unittest.TestCase):
             self.assertEqual((status, h["Location"], h["Cache-Control"]), (404, None, "no-store"), path)
             self.assertEqual(body.replace("/v/work", "/v/nope"), self.ask(path.replace("work", "nope"), self.TOKEN)[2], path)
         self.assertEqual(self.ask("/v/nope", browser)[0], 404)
+
+    def ranked_vaults(self):
+        """Three notes about tea and rice in the default vault, where tea is the rare word and the note with more of it
+        comes first; in the private vault it is common. -> (the folder, KURA_VAULTS without the private vault, it)"""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        notes = {"own/More tea.md": "tea tea tea tea rice", "own/Even.md": "tea tea rice rice", "own/More rice.md": "tea rice rice rice rice",
+                 "shared/Pot.md": "tea rice rice rice in a pot"}
+        notes.update({"own/Rice %d.md" % i: "rice and other words" for i in range(5)})
+        notes.update({"private/Tea %d.md" % i: "tea " * 9 + "and many other words " * 9 for i in range(60)})
+        self.commit(tmp.name, notes)
+        return tmp.name, "personal=%s#own, team+shared:Team=%s#shared" % (tmp.name, tmp.name), ", work:Work Notes=%s#private" % tmp.name
+
+    @staticmethod
+    def commit(repo, notes):
+        for rel, body in notes.items():
+            os.makedirs(os.path.dirname(os.path.join(repo, rel)), exist_ok=True)
+            with open(os.path.join(repo, rel), "w") as f:
+                f.write(body + "\n")
+        if not os.path.isdir(os.path.join(repo, ".git")):
+            sh("git", "init", "-q", "-b", "main", cwd=repo)
+        sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "add", "-A", cwd=repo)
+        sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x", cwd=repo)
+
+    def test_a_private_vaults_words_never_rank_a_tokens_results(self):
+        repo, vaults, private = self.ranked_vaults()
+        self.full, self.without = self.state(vaults + private), self.state(vaults)
+        paths = ["/api/search?q=" + q + more for q in ("tea+rice", "tea", "rice", "te*+rice", "rice+-pot", "title:rice", "tea+vault:personal")
+                 for more in ("", "&vault=all&offset=1&limit=2")]
+        paths += ["/search?q=tea+rice", "/search?q=tea+rice&vaults=all", "/v/team/search?q=tea+rice", "/feed.xml?q=tea+rice"]
+
+        def order(headers, path="/api/search?q=tea+rice"):
+            self.use(self.full)
+            return [n["title"] for n in json.loads(self.ask(path, headers)[2])["results"]]
+        browser = {"Cookie": "machiya_sso=" + SID}
+        self.same(paths)
+        self.assertEqual(order(self.TOKEN), ["More tea", "Even", "More rice"])
+        self.assertEqual(order(browser), ["More rice", "Even", "More tea"])        # the owner reads the private notes: they count
+        self.commit(repo, {"own/New.md": "rice again", "private/New.md": "rice " * 50})
+        for st in (self.full, self.without):                                       # the token's own table follows a sync
+            with contextlib.redirect_stdout(io.StringIO()):
+                st.sync()
+        self.same(paths)
+        self.assertEqual(order(self.TOKEN), ["More tea", "Even", "More rice"])
+        self.assertEqual(order(self.TOKEN, "/api/search?q=again"), ["New"])
+        self.assertEqual(len(order(browser, "/api/search?q=rice&vault=work")), 1)
 
     def test_a_browser_an_app_and_the_fallback_keep_every_vault(self):
         room = "mhr_" + "R" * 43                        # this room's own cookie, and the shared one before it

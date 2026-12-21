@@ -8,7 +8,9 @@ Query syntax (docs/contracts/kura-api.md in machiya-kobo/machiya):
   tag:x folder:x   filters, like the tag= / folder= parameters (a tag includes its nested tags)
   vault:x          only that vault. It narrows within the vaults the caller may search and never widens them
                    (the API's vault parameter, default: the default vault), so a query can't reach a work vault
-Ranking: bm25 with the title weighted most, then tags, then the body. Snippets mark hits with \\x02 ... \\x03, which
+Ranking: bm25 with the title weighted most, then tags, then the body. bm25 counts the words of a whole table, so every
+set of vaults a caller may read has its own (Index.table): the notes of a vault it may not read never move its results.
+Snippets mark hits with \\x02 ... \\x03, which
 api.py turns into escaped HTML with <mark>.
 """
 import datetime
@@ -24,9 +26,10 @@ WEIGHTS = (0.0, 0.0, 10.0, 4.0, 1.0)     # vault, rel (unindexed), title, tags, 
 SCHEMA = """
 CREATE TABLE notes (vault TEXT, rel TEXT, title TEXT, folder TEXT, tags TEXT, created INTEGER, changed INTEGER,
     PRIMARY KEY (vault, rel));
-CREATE VIRTUAL TABLE fts USING fts5(vault UNINDEXED, rel UNINDEXED, title, tags, body,
-    tokenize = "unicode61 remove_diacritics 2", prefix = '2 3');
 """
+FTS = """CREATE VIRTUAL TABLE %s USING fts5(vault UNINDEXED, rel UNINDEXED, title, tags, body,
+    tokenize = "unicode61 remove_diacritics 2", prefix = '2 3')"""
+MAX_TABLES = 8                          # of the sets of vaults narrower than all: the one unused longest goes first
 TOKEN_RE = re.compile(r'(-?)(?:(title|tag|folder|vault):)?("[^"]*"?|\S+)')
 
 
@@ -106,6 +109,8 @@ class Index:
     def __init__(self):
         self.db = sqlite3.connect(":memory:", check_same_thread=False)
         self.db.executescript(SCHEMA)
+        self.db.execute(FTS % "fts")    # every vault: the table of a caller who may read them all, and the others' source
+        self.tables, self.made = {}, 0  # {frozenset of vault names: its FTS table}
         self.lock = threading.Lock()
         self.revision = None
         self.counts = {}                # {vault name: notes indexed}
@@ -125,17 +130,39 @@ class Index:
             fts.append((name, n.rel, n.title, tag_words(n.tags), plain(n.text)))
         with self.lock, self.db:
             self.db.execute("DELETE FROM notes WHERE vault = ?", (name,))
-            self.db.execute("DELETE FROM fts WHERE vault = ?", (name,))
             self.db.executemany("INSERT INTO notes VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
-            self.db.executemany("INSERT INTO fts VALUES (?, ?, ?, ?, ?)", fts)
+            for table in ["fts"] + [t for names, t in self.tables.items() if name in names]:
+                self.db.execute("DELETE FROM %s WHERE vault = ?" % table, (name,))
+                self.db.executemany("INSERT INTO %s VALUES (?, ?, ?, ?, ?)" % table, fts)
             self.counts[name] = len(rows)
 
-    def search(self, q, sort="relevance", limit=20, offset=0, tag="", folder="", vaults=()):
-        """-> (total, [(vault, rel, snippet or None)], took_ms). `vaults`: the names the caller may search (none = no
-        results); a `vault:` term in q narrows within them. Raises ValueError for a query FTS5 can't parse."""
+    def table(self, readable):
+        """The FTS table with the notes of the `readable` vaults and no others, made at the first search that needs it.
+        Call it with the lock held."""
+        names = frozenset(readable)
+        if names.issuperset(self.counts):
+            return "fts"
+        table = self.tables.pop(names, None)
+        if table is None:
+            while len(self.tables) >= MAX_TABLES:
+                self.db.execute("DROP TABLE " + self.tables.pop(next(iter(self.tables))))
+            self.made += 1
+            table = "fts_%d" % self.made
+            with self.db:
+                self.db.execute(FTS % table)
+                self.db.execute("INSERT INTO %s SELECT vault, rel, title, tags, body FROM fts WHERE vault IN (%s) ORDER BY rowid"
+                                % (table, ",".join("?" * len(names))), list(names))
+        self.tables[names] = table      # last: used just now
+        return table
+
+    def search(self, q, sort="relevance", limit=20, offset=0, tag="", folder="", vaults=(), readable=None):
+        """-> (total, [(vault, rel, snippet or None)], took_ms). `vaults`: the names to search (none = no results); a
+        `vault:` term in q narrows within them. `readable`: every name the caller may read, whose notes the ranking
+        counts words in (default: `vaults`). Raises ValueError for a query FTS5 can't parse."""
         started = time.monotonic()
         pos, neg, tags, folders, asked = parse(q)
-        allowed = [v for v in vaults if not asked or v in asked]
+        readable = vaults if readable is None else readable
+        allowed = [v for v in vaults if v in readable and (not asked or v in asked)]
         if not allowed:
             return 0, [], 0
         if tag:
@@ -150,21 +177,23 @@ class Index:
             where.append("(n.folder = ? OR n.folder LIKE ? ESCAPE '\\')")
             args += [f, like_escape(f) + "/%"]
         if neg:
-            where.append("(n.vault, n.rel) NOT IN (SELECT vault, rel FROM fts WHERE fts MATCH ?)")
+            where.append("(n.vault, n.rel) NOT IN (SELECT vault, rel FROM {fts} WHERE {fts} MATCH ?)")
             args.append(" OR ".join(neg))
         if not pos and len(where) == 1:               # only the vault filter: nothing was asked for
             return 0, [], 0
         order = "n.changed DESC, n.title COLLATE NOCASE" if sort == "changed" else None
         try:
             with self.lock:
+                fts = self.table(readable) if pos or neg else ""
+                where = [w.replace("{fts}", fts) for w in where]
                 if pos:
                     match = " AND ".join(pos)
-                    cond = " AND ".join(["fts MATCH ?"] + where)
-                    base = "FROM fts JOIN notes n ON n.rel = fts.rel AND n.vault = fts.vault WHERE " + cond
+                    cond = " AND ".join([fts + " MATCH ?"] + where)
+                    base = "FROM %s JOIN notes n ON n.rel = %s.rel AND n.vault = %s.vault WHERE %s" % (fts, fts, fts, cond)
                     total = self.db.execute("SELECT count(*) " + base, [match] + args).fetchone()[0]
                     rows = self.db.execute(
-                        "SELECT n.vault, n.rel, snippet(fts, -1, ?, ?, '…', 24) %s ORDER BY %s LIMIT ? OFFSET ?"
-                        % (base, order or "bm25(fts, %s), n.changed DESC" % ", ".join(map(str, WEIGHTS))),
+                        "SELECT n.vault, n.rel, snippet(%s, -1, ?, ?, '…', 24) %s ORDER BY %s LIMIT ? OFFSET ?"
+                        % (fts, base, order or "bm25(%s, %s), n.changed DESC, n.vault, n.rel" % (fts, ", ".join(map(str, WEIGHTS)))),
                         [HIT_OPEN, HIT_CLOSE] + [match] + args + [limit, offset]).fetchall()
                 else:
                     base = "FROM notes n WHERE " + " AND ".join(where)
