@@ -431,6 +431,11 @@ def asked_vaults(query):
     return list(dict.fromkeys(n.strip().lower() for n in ",".join(query.get("vault", [])).split(",") if n.strip()))
 
 
+# A request's control characters as the log writes them (\x1b), and a backslash doubled so the two can't be confused, as
+# http.server does: a request can't move the cursor of whoever reads the log, or look like a second line.
+LOG_ESCAPES = {c: "\\x%02x" % c for c in (*range(0x20), *range(0x7f, 0xa0))} | {ord("\\"): "\\\\"}
+
+
 class CappedHTTPServer(Capped, ThreadingHTTPServer):
     """At most 64 connections at once, none open longer than two minutes (capped.py): a slowloris client can't hold
     every thread."""
@@ -485,7 +490,8 @@ class Handler(BaseHTTPRequestHandler):
             line = fmt % args
         except (TypeError, ValueError):
             line = str(fmt)
-        sys.stderr.write("%s %s%s\n" % (self.actor() or "-", re.sub(r"\?\S*", "", line)[:300], self.named_vaults()))
+        line = "%s %s%s" % (self.actor() or "-", re.sub(r"\?\S*", "", line)[:300], self.named_vaults())
+        sys.stderr.write(line.translate(LOG_ESCAPES) + "\n")
 
     def named_vaults(self):
         """" vault=work" for the log: the vaults an API request named, in ?vault= or by the /v/<name>/ of a ?urls= value.
@@ -615,7 +621,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             headers = [(websafe.header_value(k), websafe.header_value(v)) for k, v in headers]
         except ValueError:
-            print("kura: refused to send a response header with a control character (%s)" % getattr(self, "path", "-").partition("?")[0][:80],
+            print("kura: refused to send a response header with a control character (%s)" % getattr(self, "path", "-").partition("?")[0][:80].translate(LOG_ESCAPES),
                   file=sys.stderr, flush=True)
             status, body = 500, b"internal error\n"
             headers = [("Content-Type", "text/plain; charset=utf-8"), ("Content-Length", str(len(body))), NO_STORE]

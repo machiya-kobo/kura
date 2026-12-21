@@ -942,7 +942,9 @@ class HeaderInjectionTest(unittest.TestCase):
         log = io.StringIO()
         with contextlib.redirect_stderr(log):
             self.raw("/send?q=hush")
+            kura.Handler.emit(mock.Mock(path="/a\x1b[2J", command="HEAD"), 200, [("X", "a\0")], b"")
         self.assertIn("control character (/send)", log.getvalue())
+        self.assertIn("control character (/a\\x1b[2J)", log.getvalue())
         self.assertNotIn("hush", log.getvalue())
 
     def test_a_head_request_gets_the_500_with_no_body(self):
@@ -1720,6 +1722,19 @@ class SweepTest(unittest.TestCase):
             self.assertIn(said, log.getvalue(), request)
             self.assertIn("code %s, message " % said.split()[-2], log.getvalue(), request)
             self.assertNotIn("hush", log.getvalue().lower(), request)
+
+    def test_control_characters_are_escaped_in_the_log(self):
+        for request, said in ((b"GET /n/a\x1b[2Jb\x7f\x9bc\\d HTTP/1.1\r\nTailscale-User-Login: owner@test\r\n\r\n",
+                               'owner@test "GET /n/a\\x1b[2Jb\\x7f\\x9bc\\\\d HTTP/1.1" 404 -\n'),
+                              (b"GET /\rowner@test /x HTTP/1.1\r\n\r\n", '- "GET /\\x0downer@test /x HTTP/1.1" 400 -\n'),
+                              (b"GET / HTTP/1.1\r\nTailscale-User-Login: a\x1b[2Jb\r\n\r\n", 'a\\x1b[2Jb "GET / HTTP/1.1" 403 -\n')):
+            log = io.StringIO()
+            with contextlib.redirect_stderr(log), socket.create_connection(SERVER.server_address, timeout=10) as c:
+                c.sendall(request)
+                while c.recv(65536):
+                    pass
+            self.assertTrue(log.getvalue().endswith(said), (request, log.getvalue()))
+            self.assertNotRegex(log.getvalue(), r"[\x00-\x09\x0b-\x1f\x7f-\x9f]", request)
 
     def test_an_api_line_in_the_log_names_the_vaults_asked_for_and_nothing_else(self):
         for path, said in (("/api/search?q=hush&vault=work", " vault=work"), ("/api/search?q=hush&vault=all", " vault=all"),
