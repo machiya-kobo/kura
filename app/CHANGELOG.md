@@ -11,6 +11,7 @@ show the running version.
 - A malformed link in a note, or in a request, never breaks an answer.
 - The Nogon push remembers a delete that Nogon refused and tries again at every sync, so a moved or deleted note's old document doesn't stay behind. `push.complete` in `/api/status` is false until it's gone.
 - The log never holds a malformed request's query, and a request's control characters are escaped in it.
+- `/v/<vault>` redirects to `/v/<vault>/`.
 - The docs say that the order of search results can reflect the words of all vaults, never a private vault's content or counts.
 
 ## 0.19.2

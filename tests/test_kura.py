@@ -2408,6 +2408,24 @@ class TokenVaultsTest(unittest.TestCase):
         self.assertEqual([v["name"] for v in json.loads(self.ask("/api/vaults", self.TOKEN)[2])["vaults"]], ["personal", "team"])
         self.assertEqual(json.loads(self.ask("/api/search?q=okapi&vault=team", self.TOKEN)[2])["total"], 2)    # shared: read
 
+    def test_a_vaults_address_without_its_slash_goes_to_the_one_with_it(self):
+        browser = {"Cookie": "machiya_sso=" + SID}
+        for headers, path, to, cache in ((browser, "/v/work", "/v/work/", "no-store"),              # private
+                                         (browser, "/v/work?p=Lantern&x=a%20b", "/v/work/?p=Lantern&x=a%20b", "no-store"),
+                                         (browser, "/%76/work", "/v/work/", "no-store"), (browser, "//v/work", "/v/work/", "no-store"),
+                                         (browser, "/v/team?p=Lantern", "/v/team/?p=Lantern", None),    # shared
+                                         (self.TOKEN, "/v/team", "/v/team/", None),
+                                         (browser, "/v/personal?p=x", "/?p=x", None),                  # the default: its own address
+                                         (self.TOKEN, "/v/personal", "/", None)):
+            status, h, body = self.ask(path, headers)
+            self.assertEqual((status, h["Location"], h["Cache-Control"], body), (301, to, cache, ""), path)
+        self.assertEqual(self.ask("/v/work/", browser)[0], 200)
+        for path in ("/v/work", "/v/work?p=Lantern"):                                              # a token: no such vault
+            (status, h, body), = self.same([path])
+            self.assertEqual((status, h["Location"], h["Cache-Control"]), (404, None, "no-store"), path)
+            self.assertEqual(body.replace("/v/work", "/v/nope"), self.ask(path.replace("work", "nope"), self.TOKEN)[2], path)
+        self.assertEqual(self.ask("/v/nope", browser)[0], 404)
+
     def test_a_browser_an_app_and_the_fallback_keep_every_vault(self):
         room = "mhr_" + "R" * 43                        # this room's own cookie, and the shared one before it
         self.helper.sessions[room] = "owner"

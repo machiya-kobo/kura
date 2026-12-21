@@ -914,6 +914,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(404, pages.missing(ctx, state.default, path), headers=[NO_STORE])
             if site.default:                            # /v/<default>/n/X is /n/X
                 return self.send(301, "", "text/plain", headers=[("Location", local_path(quote(rest, safe="/") + ("?" + url.query if url.query else "")))])
+            if "/" not in path[3:]:                     # /v/<name> is /v/<name>/: clients know a vault's pages by that start
+                return self.send(301, "", "text/plain", headers=[("Location", local_path(site.prefix + "/" + ("?" + url.query if url.query else "")))]
+                                 + self.hold(site))
             if not site.ready:
                 return self.send(503, shell.message(ctx, "Starting", "This vault is starting. Try again in a minute.",
                                                     site), headers=[("Retry-After", "30"), NO_STORE])
