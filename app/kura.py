@@ -453,6 +453,12 @@ class Handler(BaseHTTPRequestHandler):
         if ok and not peer_trusted(self.client_address[0] if self.client_address else "", TRUSTED_PROXIES):
             for name in IDENTITY_HEADERS:
                 del self.headers[name]
+        if ok:
+            try:
+                urlsplit(self.path)                 # every handler splits it: an address that isn't one is a 400 here
+            except ValueError:
+                self.send_error(400, "Bad request address")
+                return False
         return ok
 
     def log_message(self, fmt, *args):
@@ -846,12 +852,15 @@ class Handler(BaseHTTPRequestHandler):
             theme = (query.get("set") or ["system"])[0]
             theme = {"auto": "system"}.get(theme, theme)
             theme = theme if theme in ("night", "day", "system") else "system"
-            ref = urlsplit(self.headers.get("Referer") or "")
+            try:
+                back = urlsplit(self.headers.get("Referer") or "").path
+            except ValueError:
+                back = "/"
             cookies = [("Set-Cookie", "theme=%s; path=/; max-age=31536000; samesite=lax" % theme)]
             if shell.house.COOKIE_DOMAIN:     # the shared cookie wins over the room's own (shell.prefs)
                 cookies.append(("Set-Cookie", "machiya_theme=%s; domain=%s; path=/; max-age=31536000; samesite=lax"
                                 % (theme, shell.house.COOKIE_DOMAIN)))
-            return self.send(302, "", "text/plain", headers=[("Location", local_path(ref.path))] + cookies)
+            return self.send(302, "", "text/plain", headers=[("Location", local_path(back))] + cookies)
         if path == "/settings":
             p = self.principal()
             if NOGON is not None:
@@ -1002,9 +1011,12 @@ class Handler(BaseHTTPRequestHandler):
         return [state.by_name[n] for n in names]
 
     def site_of_url(self, url):
-        """(site, note path) of a Kura note URL: /n/<slug> is the default vault, /v/<name>/n/<slug> another one."""
-        u = urlsplit(url)
-        path = unquote(u.path)
+        """(site, note path) of a Kura note URL: /n/<slug> is the default vault, /v/<name>/n/<slug> another one.
+        (None, "") for anything else, a malformed URL included."""
+        try:
+            path = unquote(urlsplit(url).path)
+        except ValueError:
+            return None, ""
         if path.startswith("/v/"):
             name, _, rest = path[3:].partition("/")
             site = state.by_name.get(name)

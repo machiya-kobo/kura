@@ -194,17 +194,26 @@ def note_links(g, n):
         return _links[key]
 
 
+def host_of(url):
+    """A URL's host, lowercase; "" when it has none or isn't a URL (urlsplit raises on http://[x)."""
+    try:
+        return (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
 def own_hosts(base=""):
     """Kura's own hosts and the other rooms' (MACHIYA_ROOMS, the sister settings): not a note's external links."""
     urls = [base, PUBLIC_URL, KONBINI_URL, shell.NIWA_URL] + list(shell.rooms().values())
-    return {h.lower() for h in (urlsplit(u).hostname for u in urls if u) if h}
+    return {h for h in (host_of(u) for u in urls if u) if h}
 
 
 def external_links(g, n, base=""):
-    """[{"url", "text"}]: the note's links without Kura's and the rooms' hosts, deduplicated by url in order."""
+    """[{"url", "text"}]: the note's links without Kura's and the rooms' hosts (and any that isn't a URL), deduplicated
+    by url in order."""
     skip, seen, out = own_hosts(base), set(), []
     for link in note_links(g, n):
-        host = (urlsplit(link["url"]).hostname or "").lower()
+        host = host_of(link["url"])
         if host and host not in skip and link["url"] not in seen:
             seen.add(link["url"])
             out.append(dict(link))
@@ -258,7 +267,10 @@ class Sanitizer(HTMLParser):
                 if not SAFE_URL.match(v):
                     continue
                 if not re.match(r"^(https?:|mailto:|obsidian:|#)", v, re.I):
-                    v = urljoin(self.base, v)
+                    try:
+                        v = urljoin(self.base, v)
+                    except ValueError:                  # //[x: no address to link to
+                        continue
             kept.append(' %s="%s"' % (k, html.escape(v, quote=True)))
         self.out.append("<%s%s>" % (tag, "".join(kept)))
 

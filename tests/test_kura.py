@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -1709,6 +1710,41 @@ class SweepTest(unittest.TestCase):
             line = log.getvalue()
             self.assertRegex(line, r'^owner@test "GET [^ ?]+ HTTP/1\.1" [0-9]{3} -%s\n$' % re.escape(said), path)
             self.assertNotIn("hush", line.lower(), path)
+
+
+class MalformedLinkTest(unittest.TestCase):
+    """A link that isn't a URL (http://[x), in a note or a request, never breaks an answer."""
+
+    def test_in_a_note(self):
+        n = kura.state.default.notes["Notes/Tea brewing.md"]
+        text = ("[a](http://[bad) <http://[bad2> http://[bad3 <a href=\"https://[bad4/x\">b</a> [c](//[bad5) ![d](//[bad6) "
+                "![e](http://[bad7) <img src=\"/[ok\"> [f](https://good.example/x)")
+        with mock.patch.object(n, "text", text), mock.patch.object(api, "_links", {}), \
+                mock.patch.object(api, "_rendered", type(api._rendered)()), mock.patch.object(api, "_rendered_size", 0):
+            st, d = getj("/api/note?path=Notes/Tea%20brewing.md")
+            self.assertEqual((st, [x["url"] for x in d["external_links"]]), (200, ["https://good.example/x"]))
+            st, d = getj("/api/links?folder=Notes")
+            self.assertEqual((st, d["total"]), (200, 2))
+            with mock.patch.object(api, "SHIORI_LINKS", True):
+                for path in ("/n/Notes/Tea%20brewing", "/preview/Notes/Tea%20brewing", "/f/Notes?p=Notes/Tea%20brewing"):
+                    self.assertEqual(get(path)[0], 200, path)
+        self.assertEqual(api.sanitize('<a href="/\\t/[x">t</a><a href="//[x">u</a>', "https://kura.test").count("</a>"), 2)
+
+    def test_in_a_request(self):
+        st, d = getj("/api/notes?urls=http://[bad,https://kura.test/n/Projects/Lantern")
+        self.assertEqual((st, d["missing"], [n["slug"] for n in d["notes"]]), (200, ["http://[bad"], ["Projects/Lantern"]))
+        st, h, _ = fetch("/theme?set=day", headers={"Referer": "http://[bad"})
+        self.assertEqual((st, h["Location"]), (302, "/"))
+
+    def test_in_the_request_line(self):
+        for method in (b"GET", b"HEAD", b"PUT", b"POST"):
+            with socket.create_connection(SERVER.server_address, timeout=10) as s:
+                s.sendall(method + b" http://[bad/api/note HTTP/1.1\r\nHost: kura.test\r\n\r\n")
+                self.assertIn(b" 400 ", s.makefile("rb").readline(), method)
+
+    def test_in_a_room_setting(self):
+        with mock.patch.object(api.shell, "rooms", lambda: {"niwa": "http://[bad"}):
+            self.assertEqual(getj("/api/note?path=Projects/Lantern.md")[0], 200)
 
 
 class UnreadableNoteTest(unittest.TestCase):
