@@ -4,7 +4,7 @@ Kura follows [Semantic Versioning](https://semver.org). Before 1.0, a new featur
 changed API field bumps the minor number; a fix or a wording change bumps the patch. `/api/status` and Settings → About
 show the running version.
 
-## 0.19.3
+## 0.20.0
 
 - **One unreadable note never stops a vault.** A note whose front matter can't be read is left out, and the rest is served, at start-up too. The log names it, and so does the new `skipped` list in `/api/vaults` and the full `/api/status`.
 - A failed index is tried again at every sync, and `/api/status` shows its error until it works. The last good index is served meanwhile. Before, the error was gone at the next sync and the old notes stayed.
