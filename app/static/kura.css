@@ -157,6 +157,14 @@ ul.kns li + li .kn { border-top: 1px solid var(--line); border-radius: 0; }
   .kgrid.kwide { grid-template-columns: 230px minmax(0, 1fr); }   /* the tag index, or Preview Pane off */
   .kgrid.kwide .klist { border-right: 0; }
 }
+/* a finger: phones, and any touch screen (a phone on its side is wider than 760px). A tag's area reaches halfway to the next */
+@media (max-width: 760px), (pointer: coarse) {
+  a.tag { position: relative; }
+  a.tag::after { content: ""; position: absolute; inset: -5px -3px; }
+  .tagcloud { gap: 10px; }
+  .tagcloud a.tag { padding: 5px 11px; }
+  .tagcloud a.tag::after { inset: -5px; }
+}
 /* Settings: a note under a row's label (Obsidian Vault's "This device"), laid out like Offline Copies' count */
 .settings .item > span.stacked { display: grid; gap: 2px; }
 .settings .item > span.stacked small.value { text-align: left; font-size: var(--fs-xs); }

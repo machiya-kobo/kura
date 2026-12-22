@@ -331,6 +331,13 @@ class NoteApiTest(unittest.TestCase):
         wide = css.split("@media (min-width: 1100px) {", 1)[1].split("\n}", 1)[0]     # fixed height: the columns get what is left
         self.assertIn(".kgrid:has(> .banner) { grid-template-rows: auto minmax(0, 1fr); }", wide)
 
+    def test_tags_have_room_for_a_finger(self):
+        css = source("static", "kura.css")
+        touch = css.split("@media (max-width: 760px), (pointer: coarse) {", 1)[1].split("\n}", 1)[0]
+        for rule in (".tagcloud { gap: 10px; }", ".tagcloud a.tag { padding: 5px 11px; }"):
+            self.assertIn(rule, touch)
+        self.assertIn(".tagcloud a.tag { font-size: var(--fs-s); padding: 2px 9px; }", css)      # a mouse keeps the dense ones
+
     def test_search_and_recent_are_result_cards_and_the_browser_stays_rows(self):
         # Shiori's result cards where a note is read on its own; dense rows in the three-column browser (Home, folders, tags)
         for path in ("/recent", "/search?q=tea", "/search?q=zebrafish&vaults=all"):
