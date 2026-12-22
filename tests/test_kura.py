@@ -3398,6 +3398,27 @@ class PushTest(unittest.TestCase):
                 r = self.p.run_once(kura.state.vault, self.notes)
                 self.assertEqual((r["pushed"], r["complete"], sorted(self.p.rows())), (1, True, sorted(rels)))
 
+    def test_the_status_shows_the_runs_first_failure(self):
+        self.addCleanup(setattr, FakeNogon, "failing", {})
+        new = [kura.api.note_url("https://kura.test", n) for n in self.notes]
+        self.p.reconcile_every, self.p.reconciled = 10 ** 9, time.time()
+        run = lambda: self.p.run([(kura.state.vault, self.notes, "h")], [])     # noqa: E731
+        with contextlib.redirect_stdout(io.StringIO()):
+            FakeNogon.failing = {new[0]: 503, new[2]: 400}
+            run()
+            self.assertTrue(self.p.status()["error"].startswith("HTTP 503"))        # not the last one, and not cleared by a success
+            self.assertTrue(self.p.rows()[self.notes[2].rel]["status"].startswith("refused: HTTP 400"))     # each row says its own
+            FakeNogon.failing = {new[0]: 500}
+            run()
+            self.assertTrue(self.p.status()["error"].startswith("HTTP 500"))        # this run's, not the last one's
+            self.p.save_row("/v/team/A.md", "https://kura.test/v/team/n/A", "x", "ok")
+            FakeNogon.failing, FakeNogon.stuck = {}, {"https://kura.test/v/team/n/A": 502}
+            self.addCleanup(setattr, FakeNogon, "stuck", {})
+            self.assertEqual(run()["pushed"], 1)
+            self.assertTrue(self.p.status()["error"].startswith("HTTP 502"))        # a withdrawal's, through the vaults after it
+            self.p.save_row("/v/team/A.md", None, None, None)
+            self.assertEqual((run()["complete"], self.p.status()["error"]), (True, None))
+
     def test_a_moved_note_whose_add_always_fails(self):
         """Its old address is deleted once, not at every sync (a delete makes the next run check every document); one that
         Nogon doesn't delete either is kept in mind."""

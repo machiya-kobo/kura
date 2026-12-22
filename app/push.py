@@ -80,13 +80,14 @@ class Nogon:
     def __init__(self, url, token_file=""):
         self.api = url.rstrip("/")
         self.token_file = token_file
-        self.error = ""
+        self.said = ""              # why the last call failed ("" when it didn't)
         self.retry = False          # the last call failed for a reason that isn't about the document (try again later)
         self.head_ok = True         # HEAD /api/document works (else GET)
         self.begin()
 
     def begin(self):
         """A new run."""
+        self.error = ""             # the run's first failure, kept to its end and until the next run: /api/status shows it
         self.slow = 0               # how many calls in a row, up to the last one, got no answer in time
         self.start()
 
@@ -95,9 +96,9 @@ class Nogon:
         self.status = self.calls = self.denied = 0
 
     def down(self):
-        """After a failed add or delete: is it Nogon as a whole, not just this document? Then the run stops. So it is when Nogon
-        can't be reached (or there is no usable token), when it asks for a pause, when it refuses Kura's credential on
-        every call so far, more than one, and at the second timeout in a row: one can be about the document."""
+        """After a failed add or delete: is it Nogon as a whole, not just this document? Then the run stops. So it is when
+        Nogon can't be reached (or there is no usable token), when it asks for a pause, when it refuses Kura's credential
+        on every call so far, more than one, and at the second timeout in a row: one can be about the document."""
         if self.status == 0:
             return self.slow != 1
         return self.status == 429 or (self.status in (401, 403) and self.calls == self.denied > 1)
@@ -109,7 +110,7 @@ class Nogon:
         headers = {"Accept": "application/json", "Content-Type": "application/json"}
         headers.update(nogonauth.nogon_headers(self.token_file))     # Origin, and X-Access-Token (re-read when it changes)
         if self.token_file and "X-Access-Token" not in headers:         # set but empty or unreadable: fail closed
-            self.error = "nogon unreachable: no usable token in KURA_NOGON_TOKEN_FILE"      # "unreachable": retried
+            self.said = "nogon unreachable: no usable token in KURA_NOGON_TOKEN_FILE"      # "unreachable": retried
             self.retry, self.slow = True, 0
             return 0, None
         req = urllib.request.Request(self.api + path, data=data, method=method, headers=headers)
@@ -121,19 +122,25 @@ class Nogon:
             with r:
                 raw, status = r.read(), r.status
         except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
-            self.error = "nogon unreachable: %s" % e
+            self.said = "nogon unreachable: %s" % e
             late = isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError)
             self.retry, self.slow = True, self.slow + 1 if late else 0
             return 0, None
         self.status, self.slow = status, 0
         self.denied += status in (401, 403)
-        self.error = "" if status < 300 else "HTTP %d: %s" % (status, raw[:200].decode("utf-8", "replace"))
+        self.said = "" if status < 300 else "HTTP %d: %s" % (status, raw[:200].decode("utf-8", "replace"))
         self.retry = status in RETRY_HTTP or status >= 500      # not signed in (yet), throttled, or Nogon is struggling
         return status, raw
 
+    def done(self, ok):
+        """The outcome of what was asked, which may be a failure to show."""
+        if not ok:
+            self.error = self.error or self.said
+        return ok
+
     def add(self, doc):
         status, _ = self.call("POST", "/api/add", doc)
-        return 200 <= status < 300
+        return self.done(200 <= status < 300)
 
     def exists(self, url):
         """Is this exact URL a document in Nogon? True or False; None when Nogon can't say now (self.retry, or an
@@ -145,14 +152,14 @@ class Nogon:
             status, _ = self.call("GET", path)
         if status == 200:
             return True
-        if status == 404:
-            self.error = ""                                     # "not there" is an answer, not an error to show
+        if status == 404:                                       # an answer, not a failure to show
             return False
+        self.done(False)
         return None
 
     def delete(self, url):
         status, _ = self.call("POST", "/api/delete", {"query": 'url:"%s"' % url.replace('"', "%22")})
-        return 200 <= status < 300
+        return self.done(200 <= status < 300)
 
 
 def scope(vault):
@@ -260,7 +267,7 @@ class Push:
                 self.save_row(key + LEFT + stuck, stuck, "", LEFT_STATUS)
                 left = True
             # a refused note (e.g. Nogon's sensitive-content check) is retried when it changes
-            self.save_row(key + rel, url, sha, "ok" if ok else "refused: " + self.h.error[:120])
+            self.save_row(key + rel, url, sha, "ok" if ok else "refused: " + self.h.said[:120])
             pushed += ok
             failed += not ok
         if complete:
