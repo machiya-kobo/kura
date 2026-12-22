@@ -14,7 +14,7 @@ show the running version.
 - One note or delete that Nogon keeps failing, with a 5xx or by not answering in time, no longer holds up the others. It is tried again at every sync, and `push.complete` is false until it works. The push stops at the second timeout in a row, or when its first five adds and deletes all fail, and still when Nogon can't be reached, asks for a pause (429) or refuses every call.
 - `push.error` is the first failure of the last run. Before, a later success cleared it.
 - A repository address that redirects no longer works with a token: set the address it redirects to. The log names the failure.
-- vaultkit 0.43.1 → 0.44.0.
+- vaultkit 0.43.1 → 0.44.1.
 
 ## 0.20.1
 
