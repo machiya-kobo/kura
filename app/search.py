@@ -20,7 +20,9 @@ import threading
 import time
 
 from vaultkit import FRONT_RE
-from vaultkit.regions import visible
+from vaultkit.notes import LINK_RE
+from vaultkit.regions import sub_outside_code, visible
+from vaultkit.vault import EMBED_RE
 
 HIT_OPEN, HIT_CLOSE = "\x02", "\x03"
 WEIGHTS = (0.0, 0.0, 10.0, 4.0, 1.0)     # vault, rel (unindexed), title, tags, body
@@ -43,18 +45,30 @@ def unix(day):
     return int(datetime.datetime(d.year, d.month, d.day, tzinfo=datetime.timezone.utc).timestamp())
 
 
+# Each reads a note once, whatever is in it: a repeat gives nothing back (++, *+) and stops where the next match could
+# start. A slow one would hold the whole server, not only the sync.
+IMAGE_RE = re.compile(r"!\[([^\[\]]*+)\]\((?:[^)\]]++|\](?!\())*+\)")
+MDLINK_RE = re.compile(r"\[([^\[\]]*+)\]\((?:[^)\]]++|\](?!\())*+\)")
+HTML_RE = re.compile(r"<[^<>]++>")
+MARK_RE = re.compile(r"^[ \t]*+(?:#{1,6}|>|[-*+](?:[ \t]++\[[ xX]\])?+|\d++\.)[ \t]*+", re.M)
+
+
+def no_html_comments(text):
+    out, at = [], 0
+    while (start := text.find("<!--", at)) >= 0 and (end := text.find("-->", start + 4)) >= 0:
+        out += (text[at:start], " ")
+        at = end + 3
+    return "".join(out) + text[at:]
+
+
 def plain(text):
     """A note's searchable text: no frontmatter, comments (Obsidian's or HTML's), markup; wikilinks and links become their
     labels."""
-    body = visible(FRONT_RE.sub("", text, count=1))
-    body = re.sub(r"<!--.*?-->", " ", body, flags=re.S)
-    body = re.sub(r"!\[\[[^\]]*\]\]", " ", body)                                   # embeds
-    body = re.sub(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]",
-                  lambda m: m.group(2) or m.group(1).split("/")[-1], body)          # [[target|label]]
-    body = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", body)                           # images -> alt
-    body = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", body)                            # links -> text
-    body = re.sub(r"<[^>]+>", " ", body)                                            # raw HTML tags
-    body = re.sub(r"^\s{0,3}(#{1,6}|>|\s*[-*+]\s+\[[ xX]\]|\s*[-*+]|\s*\d+\.)\s*", "", body, flags=re.M)
+    body = no_html_comments(visible(FRONT_RE.sub("", text, count=1)))
+    body = sub_outside_code(EMBED_RE, lambda m: " ", body)
+    body = sub_outside_code(LINK_RE, lambda m: m.group(3) or m.group(1).split("/")[-1], body)      # [[target|label]]
+    body = MDLINK_RE.sub(r"\1", IMAGE_RE.sub(r"\1", body))                          # images -> alt, links -> text
+    body = MARK_RE.sub("", HTML_RE.sub(" ", body))                                  # raw HTML tags; #, >, -, 1.
     body = re.sub(r"[*_`~|]+", " ", body)
     return re.sub(r"[ \t]+", " ", body).strip()
 

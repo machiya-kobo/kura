@@ -167,6 +167,23 @@ class ParseTest(unittest.TestCase):
         for shown in ("Tea", "here.", "%% in code %%"):
             self.assertIn(shown, words)
 
+    def test_the_searchable_text_of_a_note(self):
+        for text, words in (("[[Projects/Lantern]] and [[Lantern#Oil|the lamp]]", "Lantern and the lamp"),
+                            ("a ![[Photo.png|300]] b", "a b"), ("![A kettle](a/kettle.png) [tea](https://x.test/a_(b) \"T\")", "A kettle tea \"T\")"),
+                            ("[![alt](i.png)](https://x.test)", "alt"), ("a <!-- hidden\n<!-- too --> b <b>c</b>", "a b c"),
+                            ("1 < 2 <br> 3", "1 < 2 3"), ("# Head\n> quote\n- [ ] do\n  - [x] done\n12. twelve\n* star", "Head\nquote\ndo\ndone\ntwelve\nstar"),
+                            ("`[[ -f x ]]`", "[[ -f x ]]"), ("<!-- not closed", "<!-- not closed"), ("**b** ~~s~~", "b s")):
+            self.assertEqual(search.plain(text), words, text)
+
+    def test_the_searchable_text_takes_time_in_proportion(self):
+        """200 KB of the start of something, never finished: a tenth of that took 20 seconds. The limit leaves room for a
+        busy machine."""
+        for unit in ("[[", "![[", "![", "[", "[](", "![](", "<", "<!--", "<!-- %%", " ", "\n", " \n", "- ", "1", "`", "%%\n"):
+            for end in ("", "x"):
+                started = time.process_time()
+                search.plain(unit * (200_000 // len(unit)) + end)
+                self.assertLess(time.process_time() - started, 5, (unit, end))
+
     def test_quotes_cannot_break_out(self):
         self.assertEqual(search.fts_term('a"b'), '"a""b"')
         self.assertIsNone(search.fts_term('""'))
