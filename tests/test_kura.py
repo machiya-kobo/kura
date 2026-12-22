@@ -2870,6 +2870,7 @@ class FakeNogon(kura.BaseHTTPRequestHandler):
     delete_status = 0               # answer this status to every delete (0: as usual)
     stuck = {}                      # {address: the status every delete of it gets}
     add_status = 0                  # answer this status to every add (0: as usual)
+    slow = {}                       # {address: "answer" or "body"}: that much of the answer to any call about it never comes
 
     def log_message(self, *args):
         pass
@@ -2878,6 +2879,15 @@ class FakeNogon(kura.BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         FakeNogon.calls.append((self.path, self.headers.get("Origin"), body))
         FakeNogon.tokens.append(self.headers.get("X-Access-Token"))
+        late = FakeNogon.slow.get(body.get("url") or body["query"][len('url:"'):-1])
+        if late:
+            if late == "body":
+                self.send_response(500)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+            self.rfile.read(1)      # until Kura hangs up
+            self.close_connection = True
+            return
         if FakeNogon.redirect:
             self.send_response(302)
             self.send_header("Location", "http://127.0.0.1:9/elsewhere")
@@ -3390,6 +3400,54 @@ class PushTest(unittest.TestCase):
             self.p.run_once(kura.state.vault, self.notes)
             self.assertEqual(self.p.h.calls, 1)
         self.assertEqual(len(self.p.rows()), len(self.notes) + 1)
+
+    def impatient(self):
+        """Kura waits a fifth of a second for an answer, not 30."""
+        real = type(self.p.h).call
+        patch = mock.patch.object(type(self.p.h), "call", lambda h, method, path, body=None: real(h, method, path, body, timeout=0.2))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.addCleanup(setattr, FakeNogon, "slow", {})
+
+    def test_one_delete_that_always_times_out_holds_up_nothing(self):
+        import push
+        self.impatient()
+        rels = [n.rel for n in self.notes]
+        for late in ("answer", "body"):
+            with self.subTest(late), contextlib.redirect_stdout(io.StringIO()):
+                FakeNogon.slow = {}
+                old = self.moved(*rels)
+                self.p.save_row("Gone.md", "https://kura.test/n/Gone", "x", "ok")
+                FakeNogon.slow = {old[0]: late}
+                r = self.p.run_once(kura.state.vault, self.notes)
+                self.assertEqual((r["pushed"], r["deleted"], r["complete"], self.p.pending), (len(rels), len(rels), False, True))
+                self.assertEqual(self.p.rows()[push.LEFT + old[0]]["status"], push.LEFT_STATUS)
+                self.asked()
+                self.p.save_row("/v/team/A.md", old[0], "x", "ok")              # nor a vault's withdrawal
+                self.p.save_row("/v/team/B.md", "https://kura.test/v/team/n/B", "x", "ok")
+                self.assertEqual(self.p.withdraw(set()), (1, False))
+                self.p.save_row("/v/team/A.md", None, None, None)
+
+    def test_a_nogon_that_never_answers_gets_two_calls(self):
+        self.impatient()
+        old = self.moved(*[n.rel for n in self.notes])
+        FakeNogon.slow = {url: "answer" for url in old + [kura.api.note_url("https://kura.test", n) for n in self.notes]}
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertFalse(self.p.run_once(kura.state.vault, self.notes)["complete"])
+        self.assertEqual(len(self.asked()), 2)
+        self.assertEqual([r["url"] for r in self.p.rows().values()], old)       # nothing recorded
+        for i in range(9):
+            self.p.save_row("/v/team/%d.md" % i, old[0], "x", "ok")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.p.run([(kura.state.vault, self.notes, "h")], [])
+        self.assertEqual(len(self.asked()), 3)                                  # two withdrawals, and one more to see if it's back
+
+    def test_an_answer_that_is_not_http_stops_the_run_not_kura(self):
+        import http.client
+        import push
+        with mock.patch.object(push.OPENER, "open", side_effect=http.client.BadStatusLine("x")), contextlib.redirect_stdout(io.StringIO()):
+            self.assertFalse(self.p.run_once(kura.state.vault, self.notes)["complete"])
+        self.assertEqual((self.p.h.calls, self.p.rows()), (1, {}))
 
     def test_a_moved_note_alone_keeps_the_run_open(self):
         self.addCleanup(setattr, FakeNogon, "delete_status", 0)

@@ -13,7 +13,8 @@ find notes next to the pages they cite. Notes stay in Nogon once pushed; Shiori 
   the default vault, /v/<name>/<path> in a shared one (a path never starts with /).
 - A delete Nogon refused is remembered and tried again at every sync until it works: a deleted note's row stays, and
   the old address of a note that moved gets a row of its own (LEFT + the URL, status "delete failed"). One delete that
-  keeps failing, a 5xx included, never holds up the notes and the deletes after it (Nogon.down says when to stop).
+  keeps failing, with a 5xx or a timeout too, never holds up the notes and the deletes after it (Nogon.down says when
+  to stop).
 - Private vaults are never pushed (run_once refuses them), and run() withdraws the documents of a vault that is no
   longer shared (made private, renamed or removed from KURA_VAULTS): fail closed.
 - Nogon's skip rules are expected to refuse the rooms' own hosts (the extension must never capture Kura/Konbini/Niwa
@@ -32,6 +33,7 @@ find notes next to the pages they cite. Notes stay in Nogon once pushed; Shiori 
 """
 import datetime
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -79,16 +81,24 @@ class Nogon:
         self.error = ""
         self.retry = False          # the last call failed for a reason that isn't about the document (try again later)
         self.head_ok = True         # HEAD /api/document works (else GET)
+        self.begin()
+
+    def begin(self):
+        """A new run."""
+        self.slow = 0               # how many calls in a row, up to the last one, got no answer in time
         self.start()
 
     def start(self):
-        """A new run: nothing asked yet, nothing refused."""
+        """A new part of a run (the withdrawals, one vault's notes): nothing asked yet, nothing refused."""
         self.status = self.calls = self.denied = 0
 
     def down(self):
-        """After a failed delete: is it Nogon as a whole (unreachable, throttling, or Kura's credential refused by every
-        call of this run, more than one), not just this document? Then the run stops."""
-        return self.status in (0, 429) or (self.status in (401, 403) and self.calls == self.denied > 1)
+        """After a failed delete: is it Nogon as a whole, not just this document? Then the run stops. So it is when Nogon
+        can't be reached (or there is no usable token), when it asks for a pause, when it refuses Kura's credential on
+        every call so far, more than one, and at the second timeout in a row: one can be about the document."""
+        if self.status == 0:
+            return self.slow != 1
+        return self.status == 429 or (self.status in (401, 403) and self.calls == self.denied > 1)
 
     def call(self, method, path, body=None, timeout=30):
         self.retry, self.status = False, 0
@@ -98,19 +108,22 @@ class Nogon:
         headers.update(nogonauth.nogon_headers(self.token_file))     # Origin, and X-Access-Token (re-read when it changes)
         if self.token_file and "X-Access-Token" not in headers:         # set but empty or unreadable: fail closed
             self.error = "nogon unreachable: no usable token in KURA_NOGON_TOKEN_FILE"      # "unreachable": retried
-            self.retry = True
+            self.retry, self.slow = True, 0
             return 0, None
         req = urllib.request.Request(self.api + path, data=data, method=method, headers=headers)
         try:
-            with OPENER.open(req, timeout=timeout) as r:
+            try:
+                r = OPENER.open(req, timeout=timeout)
+            except urllib.error.HTTPError as e:                         # an answer too, with a body to read
+                r = e
+            with r:
                 raw, status = r.read(), r.status
-        except urllib.error.HTTPError as e:
-            raw, status = e.read(), e.code
-        except (urllib.error.URLError, OSError, ValueError) as e:
+        except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
             self.error = "nogon unreachable: %s" % e
-            self.retry = True
+            late = isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError)
+            self.retry, self.slow = True, self.slow + 1 if late else 0
             return 0, None
-        self.status = status
+        self.status, self.slow = status, 0
         self.denied += status in (401, 403)
         self.error = "" if status < 300 else "HTTP %d: %s" % (status, raw[:200].decode("utf-8", "replace"))
         self.retry = status in RETRY_HTTP or status >= 500      # not signed in (yet), throttled, or Nogon is struggling
@@ -199,8 +212,13 @@ class Push:
         return doc
 
     def run_once(self, vault, notes, head=""):
-        """Push `notes` (the notes Kura shows) of the default vault or a shared one, delete what's gone. Returns the
-        summary."""
+        """Push `notes` (the notes Kura shows) of the default vault or a shared one, delete what's gone, as a run of its
+        own. Returns the summary."""
+        self.h.begin()
+        return self.push_vault(vault, notes, head)
+
+    def push_vault(self, vault, notes, head=""):
+        """run_once, as one part of the run that run() began."""
         if getattr(vault, "private", False):      # private vaults never reach Nogon (docs/contracts/kura-api.md, rule 2)
             raise ValueError("refusing to push the private vault %r to Nogon" % getattr(vault, "name", ""))
         self.h.start()
@@ -322,6 +340,7 @@ class Push:
         """jobs: [(vault, notes, head)], the default vault first, then the shared vaults that are ready; `shared`: the
         names of every shared vault configured (one still being read keeps its documents). Withdraws first, then
         pushes each vault. Returns the summary of the whole run."""
+        self.h.begin()
         deleted, complete = self.withdraw(set(shared))
         total = {"pushed": 0, "deleted": deleted, "failed": 0}
         checking = complete and (self.reconciled is None or time.time() - self.reconciled >= self.reconcile_every)
@@ -339,7 +358,7 @@ class Push:
             else:
                 complete = False                        # Nogon couldn't say: the next sync checks again
         for vault, notes, head in jobs:
-            r = self.run_once(vault, notes, head)
+            r = self.push_vault(vault, notes, head)
             for k in total:
                 total[k] += r[k]
             complete = complete and r["complete"]
