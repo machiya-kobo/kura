@@ -15,6 +15,8 @@ find notes next to the pages they cite. Notes stay in Nogon once pushed; Shiori 
   the old address of a note that moved gets a row of its own (LEFT + the URL, status "delete failed"). One delete that
   keeps failing, with a 5xx or a timeout too, never holds up the notes and the deletes after it (Nogon.down says when
   to stop).
+- The same goes for a note whose add keeps failing for a reason that isn't about the note: nothing is recorded, it is
+  sent again at every sync, and the ones after it go out.
 - Private vaults are never pushed (run_once refuses them), and run() withdraws the documents of a vault that is no
   longer shared (made private, renamed or removed from KURA_VAULTS): fail closed.
 - Nogon's skip rules are expected to refuse the rooms' own hosts (the extension must never capture Kura/Konbini/Niwa
@@ -93,7 +95,7 @@ class Nogon:
         self.status = self.calls = self.denied = 0
 
     def down(self):
-        """After a failed delete: is it Nogon as a whole, not just this document? Then the run stops. So it is when Nogon
+        """After a failed add or delete: is it Nogon as a whole, not just this document? Then the run stops. So it is when Nogon
         can't be reached (or there is no usable token), when it asks for a pause, when it refuses Kura's credential on
         every call so far, more than one, and at the second timeout in a row: one can be about the document."""
         if self.status == 0:
@@ -228,7 +230,7 @@ class Push:
         urls = {rel: api.note_url(self.base, n, getattr(vault, "prefix", "")) for rel, n in current.items()}
         pushed = deleted = failed = 0
         complete = True                 # False: Nogon didn't answer, stop here
-        left = False                    # a delete failed: carry on, and run again at the next sync
+        left = False                    # a delete or an add failed: carry on, and run again at the next sync
         for rel, note in current.items():
             url = urls[rel]
             sha = hashlib.sha1(("%s\n%s\n%s\n%s" % (DOC_V, url, note.published, note.text)).encode()).hexdigest()
@@ -246,9 +248,14 @@ class Push:
                 else:
                     stuck = old["url"]
             ok = self.h.add(self.doc(vault, note, url))
-            if not ok and self.h.retry:
-                complete = False
-                break                   # nothing recorded; the next sync tries again
+            if not ok and self.h.retry:     # nothing recorded for the note; the next sync tries again
+                if old and old["url"] != url and not stuck:     # but its old address is gone from Nogon
+                    self.save_row(key + rel, None, None, None)
+                if self.h.down():
+                    complete = False
+                    break
+                left = True
+                continue
             if stuck:                   # before the note's own row, which has the new address from here on
                 self.save_row(key + LEFT + stuck, stuck, "", LEFT_STATUS)
                 left = True

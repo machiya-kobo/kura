@@ -2870,6 +2870,7 @@ class FakeNogon(kura.BaseHTTPRequestHandler):
     delete_status = 0               # answer this status to every delete (0: as usual)
     stuck = {}                      # {address: the status every delete of it gets}
     add_status = 0                  # answer this status to every add (0: as usual)
+    failing = {}                    # {address: the status every add of it gets}
     slow = {}                       # {address: "answer" or "body"}: that much of the answer to any call about it never comes
 
     def log_message(self, *args):
@@ -2895,7 +2896,7 @@ class FakeNogon(kura.BaseHTTPRequestHandler):
             self.end_headers()
             return
         refused = FakeNogon.refuse and self.path == "/api/delete"
-        stuck = self.path == "/api/delete" and FakeNogon.stuck.get(body["query"][len('url:"'):-1])
+        stuck = FakeNogon.stuck.get(body["query"][len('url:"'):-1]) if self.path == "/api/delete" else FakeNogon.failing.get(body["url"])
         self.send_response(stuck if stuck else FakeNogon.add_status if FakeNogon.add_status and self.path == "/api/add"
                            else FakeNogon.delete_status if FakeNogon.delete_status and self.path == "/api/delete"
                            else 500 if refused else 200 if self.headers.get("Origin") == "nogon://" else 403)
@@ -2969,15 +2970,15 @@ class PushTest(unittest.TestCase):
     def test_a_refusal_about_the_caller_is_retried_and_never_recorded_as_the_notes_own(self):
         import push
         self.addCleanup(setattr, FakeNogon, "add_status", 0)
-        for status in (401, 403, 429, 503):
+        for status, calls in ((401, 2), (403, 2), (429, 1), (503, len(self.notes))):
             FakeNogon.add_status = status
             p = self.nogon_with("")
             with contextlib.redirect_stdout(io.StringIO()):
                 r = p.run_once(kura.state.vault, self.notes)
-            self.assertEqual((r["pushed"], r["failed"], r["complete"]), (0, 0, False), status)   # stopped, not "refused"
+            self.assertEqual((r["pushed"], r["failed"], r["complete"]), (0, 0, False), status)   # to send again, not "refused"
             self.assertTrue(p.pending, status)
             self.assertEqual(p.rows(), {}, status)                                           # nothing recorded
-            self.assertEqual(len(FakeNogon.calls), 1, status)                               # and it didn't hammer Nogon
+            self.assertEqual(len(FakeNogon.calls), calls, status)        # each note once, unless it's about the caller or a pause
             self.assertTrue(p.h.error.startswith("HTTP %d" % status))
         FakeNogon.add_status = 0
         with contextlib.redirect_stdout(io.StringIO()):
@@ -3368,6 +3369,58 @@ class PushTest(unittest.TestCase):
                 FakeNogon.stuck = {}
                 self.p.run_once(kura.state.vault, self.notes)
                 self.assertEqual(sorted(self.p.rows()), sorted(rels))
+
+    def test_one_add_that_always_fails_holds_up_nothing(self):
+        self.impatient()
+        self.addCleanup(setattr, FakeNogon, "failing", {})
+        rels = [n.rel for n in self.notes]
+        new = [kura.api.note_url("https://kura.test", n) for n in self.notes]
+        for status in (500, 503, 401, 403, 408, "answer"):
+            with self.subTest(status), contextlib.redirect_stdout(io.StringIO()):
+                FakeNogon.failing, FakeNogon.slow = {}, {}
+                old = self.moved(*rels[1:])                                     # they moved, and the first note is new
+                self.p.save_row(rels[0], None, None, None)
+                self.p.save_row("Gone.md", "https://kura.test/n/Gone", "x", "ok")
+                if status == "answer":
+                    FakeNogon.slow = {new[0]: status}
+                else:
+                    FakeNogon.failing = {new[0]: status}
+                r = self.p.run_once(kura.state.vault, self.notes)
+                self.assertEqual((r["pushed"], r["deleted"], r["failed"], r["complete"], self.p.pending),
+                                 (len(rels) - 1, len(old) + 1, 0, False, True))
+                self.assertEqual(sorted(self.p.rows()), sorted(rels[1:]))       # no row says it was refused
+                self.assertEqual(self.p.status()["refused"], 0)
+                self.asked()
+                for _ in range(2):
+                    self.assertFalse(self.p.run_once(kura.state.vault, self.notes)["complete"])
+                    self.assertEqual(self.asked(), [("add", new[0])])           # asked once at every sync
+                FakeNogon.failing, FakeNogon.slow = {}, {}
+                r = self.p.run_once(kura.state.vault, self.notes)
+                self.assertEqual((r["pushed"], r["complete"], sorted(self.p.rows())), (1, True, sorted(rels)))
+
+    def test_a_moved_note_whose_add_always_fails(self):
+        """Its old address is deleted once, not at every sync (a delete makes the next run check every document); one that
+        Nogon doesn't delete either is kept in mind."""
+        self.addCleanup(setattr, FakeNogon, "failing", {})
+        note = self.notes[0]
+        new = kura.api.note_url("https://kura.test", note)
+        with contextlib.redirect_stdout(io.StringIO()):
+            old = self.moved(note.rel)[0]
+            FakeNogon.failing = {new: 500}
+            for calls in ([("delete", old), ("add", new)], [("add", new)], [("add", new)]):
+                self.assertFalse(self.p.run_once(kura.state.vault, self.notes)["complete"])
+                self.assertEqual(self.asked(), calls)
+                self.assertNotIn(note.rel, self.p.rows())
+            FakeNogon.failing = {}
+            old = self.moved(note.rel)[0]
+            FakeNogon.failing, FakeNogon.stuck = {new: 500}, {old: 500}
+            for _ in range(2):
+                self.assertFalse(self.p.run_once(kura.state.vault, self.notes)["complete"])
+                self.assertEqual(self.asked(), [("delete", old), ("add", new)])
+                self.assertEqual(self.p.rows()[note.rel]["url"], old)
+            FakeNogon.failing, FakeNogon.stuck = {}, {}
+            r = self.p.run_once(kura.state.vault, self.notes)
+        self.assertEqual((r["pushed"], r["deleted"], r["complete"], self.p.rows()[note.rel]["url"]), (1, 1, True, new))
 
     def test_a_nogon_that_refuses_every_call_or_asks_for_a_pause_is_left_alone(self):
         self.addCleanup(setattr, FakeNogon, "delete_status", 0)
