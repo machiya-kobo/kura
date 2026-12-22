@@ -5,10 +5,7 @@
 main.msg { max-width: 640px; }
 main.garden { max-width: 900px; }
 
-/* ---- the installed app's back button and the offline / install banners (kura.js) --------------------------- */
-.back { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin-left: -8px;
-  border: 0; border-radius: var(--r-m); background: transparent; color: var(--fg); font-size: 26px; line-height: 1;
-  padding: 0 0 3px; cursor: pointer; }
+/* ---- the offline / install banners (kura.js); the back button is machiya.css's --------------------------- */
 .banner { padding: 9px 12px; border-radius: var(--r-m); margin: 0 0 var(--sp-3); font-size: var(--fs-s); display: flex;
   gap: 10px; align-items: center; }
 .banner.offline { background: color-mix(in srgb, var(--orange) 18%, transparent); color: var(--orange); }

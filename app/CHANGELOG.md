@@ -4,6 +4,16 @@ Kura follows [Semantic Versioning](https://semver.org). Before 1.0, a new featur
 changed API field bumps the minor number; a fix or a wording change bumps the patch. `/api/status` and Settings → About
 show the running version.
 
+## 0.21.2
+
+Small fixes on a phone. Nothing to set.
+
+- **A phone on its side shows your notes beside the folders.** The install hint took the folders' column, left a tall gap and pushed the first search result off the screen. It is one line over both columns now. So is the "Offline" line, which did the same on a computer.
+- **Tags have room for a finger.** On a touch screen they are a little higher and further apart, and a tap just beside one counts.
+- **Settings no longer zooms the page.** Its pickers and text fields are 16px on a touch screen: iOS zooms in on anything smaller.
+- **The Rooms menu has room for a finger.** Its rows are 44px high, Sign Out stands apart from Settings, and the menu scrolls when the screen is too low for it, as on a phone on its side.
+- vaultkit 0.44.2 → 0.44.3. After the update, an open page shows "New Version · Reload" once.
+
 ## 0.21.1
 
 Pages you read offline. Nothing to set.
