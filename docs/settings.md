@@ -14,7 +14,7 @@ the notes is explained in [who can use it](access.md).
 | `KURA_REPO_DIR` | `/data/repo` | the clone |
 | `KURA_REPO_SUBDIR` | — (the repo root) | the vault folder in the repo |
 | `KURA_REPO_BRANCH` | remote default | |
-| `KURA_REPO_TOKEN_FILE`, `KURA_REPO_USER` | — | https token (a file) and its user; sent as a header through git's environment, never in a URL or `.git/config` |
+| `KURA_REPO_TOKEN_FILE`, `KURA_REPO_USER` | — | https token (a file) and its user; sent as a header through git's environment, never in a URL or `.git/config`, and only to `KURA_REPO_URL`'s own server: an address that redirects doesn't work with a token |
 | `KURA_POLL` | `60` | seconds between fetches (min 10) |
 | `KURA_USERS` | — | allowed `Tailscale-User-Login`s, comma-separated; `*` = anyone; unset = nobody. `/api/status` is always open, without the repo URL, the folder and error details (those need the owner gate) |
 | `KURA_AUTH` | `tailscale` | `tailscale` = the `KURA_USERS` allow-list; `open` = no identity check (a startup warning; the log names everyone `local`), only for localhost or a trusted LAN; it answers only to an IP address, `localhost`, `KURA_PUBLIC_URL`'s name and `KURA_ALLOWED_HOSTS` in `Host` (DNS rebinding); `nogon` = Nogon's users are the sign-in (below, no identity file); `header` = a trusted proxy's login header (with an identity file, `KURA_AUTH_HEADER`). Anything else refuses to start |

@@ -4,6 +4,18 @@ Kura follows [Semantic Versioning](https://semver.org). Before 1.0, a new featur
 changed API field bumps the minor number; a fix or a wording change bumps the patch. `/api/status` and Settings → About
 show the running version.
 
+## 0.21.0
+
+- **A note whose front matter can't be read is shown without it.** It goes by its file name, without tags, and it isn't published. Before, it was left out. A note that can't be read at all is still left out: one over 2 MB, or with a name that isn't UTF-8. `skipped` in `/api/vaults` and the full `/api/status` lists the paths of both, and the log says which it is and why.
+- **Obsidian's `%% comments %%` are hidden**, on a page, in the search and in what goes to Nogon. The Nogon push sends every note once more for that. The API's `markdown` field is still the note as it is written.
+- **Security: while sign-in is down, the Tailscale fallback is for a browser only.** A request that carries a token or an app's sign-in gets a 503.
+- Code shows as it is written: a `[[link]]`, an embed or an image in a code block or a code span stays text, and isn't a link or a backlink.
+- An odd note no longer slows Kura down: indexing takes time in proportion to a note's length, and a page that would take too much work says "This note is too large to render."
+- One note or delete that Nogon keeps failing, with a 5xx or by not answering in time, no longer holds up the others. It is tried again at every sync, and `push.complete` is false until it works. The push stops at the second timeout in a row, and still when Nogon can't be reached, asks for a pause (429) or refuses every call.
+- `push.error` is the first failure of the last run. Before, a later success cleared it.
+- A repository address that redirects no longer works with a token: set the address it redirects to. The log names the failure.
+- vaultkit 0.43.1 → 0.44.0.
+
 ## 0.20.1
 
 - **Security: search results are ranked by the vaults the caller may read, and no others.** Before, the notes of every vault counted in the order. The owner's results keep their order.
