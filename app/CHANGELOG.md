@@ -4,6 +4,15 @@ Kura follows [Semantic Versioning](https://semver.org). Before 1.0, a new featur
 changed API field bumps the minor number; a fix or a wording change bumps the patch. `/api/status` and Settings → About
 show the running version.
 
+## 0.21.1
+
+Pages you read offline. Nothing to set.
+
+- **A slow connection no longer shows "Offline".** A page you hadn't opened before showed the offline page when it took longer than 2.5 seconds, as when a phone's VPN is waking up. Kura waits for it now, and says "Offline" only when the connection fails.
+- **A deleted or renamed note doesn't stay readable offline.** Once its address has answered "Not Found", the copy on that device goes.
+- **Try Again** on the offline page opens the page you asked for. It went to the home page.
+- vaultkit 0.44.1 → 0.44.2. After the update, an open page shows "New Version · Reload" once.
+
 ## 0.21.0
 
 - **A note whose front matter can't be read is shown without it.** It goes by its file name, without tags, and it isn't published. Before, it was left out. A note that can't be read at all is still left out: one over 2 MB, or with a name that isn't UTF-8. `skipped` in `/api/vaults` and the full `/api/status` lists the paths of both, and the log says which it is and why.
