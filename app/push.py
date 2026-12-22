@@ -53,7 +53,7 @@ from vaultkit.regions import visible
 
 RECONCILE_EVERY = 24 * 3600        # seconds between checks that Nogon still holds what Kura sent
 RECONCILE_LIMIT = 300              # seconds a check may take before it stops (the next run starts over)
-FAILING = 5                        # so many calls of a run, and every one of them failed: Nogon is failing, leave it alone
+FAILING = 5                        # so many adds and deletes of a run, and every one failed: leave Nogon alone
 RETRY_HTTP = (401, 403, 408, 425, 429)     # about the caller or the moment, not the note: never "refused"
 # a stored refusal that was about the caller or the moment, sent again. Rows written before 0.17.0 say "hister
 # unreachable" (stored text stays as it is), newer ones "nogon unreachable": both match.
@@ -90,7 +90,7 @@ class Nogon:
         """A new run."""
         self.error = ""             # the run's first failure, kept to its end and until the next run: /api/status shows it
         self.slow = 0               # how many calls in a row, up to the last one, got no answer in time
-        self.asked = self.failing = 0       # the run's calls, and those that got a 5xx or no answer in time
+        self.writes = self.failing = 0      # the run's adds and deletes, and those that got a 5xx or no answer in time
         self.start()
 
     def start(self):
@@ -101,9 +101,10 @@ class Nogon:
         """After a failed add or delete: is it Nogon as a whole, not just this document? Then the run stops. So it is when
         Nogon can't be reached (or there is no usable token), when it asks for a pause, when it refuses Kura's credential
         on every call so far, more than one, and at the second timeout in a row: one can be about the document. Also when
-        every call of the run so far, at least FAILING, got a 5xx or timed out: with many notes waiting, a Nogon that is
-        struggling would get them all at every sync. One other answer in the run turns that off."""
-        if self.asked == self.failing >= FAILING:
+        every add and delete of the run so far, at least FAILING, got a 5xx or timed out: with many notes waiting, a Nogon
+        that is struggling would get them all at every sync. One other answer to an add or a delete turns that off for the
+        run; one to a check (exists) doesn't, since it says nothing about writing."""
+        if self.writes == self.failing >= FAILING:
             return True
         if self.status == 0:
             return self.slow != 1
@@ -112,7 +113,6 @@ class Nogon:
     def call(self, method, path, body=None, timeout=30):
         self.retry, self.status = False, 0
         self.calls += 1
-        self.asked += 1
         data = json.dumps(body).encode() if body is not None else None
         headers = {"Accept": "application/json", "Content-Type": "application/json"}
         headers.update(nogonauth.nogon_headers(self.token_file))     # Origin, and X-Access-Token (re-read when it changes)
@@ -132,11 +132,9 @@ class Nogon:
             self.said = "nogon unreachable: %s" % e
             late = isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError)
             self.retry, self.slow = True, self.slow + 1 if late else 0
-            self.failing += late
             return 0, None
         self.status, self.slow = status, 0
         self.denied += status in (401, 403)
-        self.failing += status >= 500
         self.said = "" if status < 300 else "HTTP %d: %s" % (status, raw[:200].decode("utf-8", "replace"))
         self.retry = status in RETRY_HTTP or status >= 500      # not signed in (yet), throttled, or Nogon is struggling
         return status, raw
@@ -147,9 +145,14 @@ class Nogon:
             self.error = self.error or self.said
         return ok
 
-    def add(self, doc):
-        status, _ = self.call("POST", "/api/add", doc)
+    def write(self, path, body):
+        status, _ = self.call("POST", path, body)
+        self.writes += 1
+        self.failing += status >= 500 or self.slow > 0          # slow: this call timed out
         return self.done(200 <= status < 300)
+
+    def add(self, doc):
+        return self.write("/api/add", doc)
 
     def exists(self, url):
         """Is this exact URL a document in Nogon? True or False; None when Nogon can't say now (self.retry, or an
@@ -167,8 +170,7 @@ class Nogon:
         return None
 
     def delete(self, url):
-        status, _ = self.call("POST", "/api/delete", {"query": 'url:"%s"' % url.replace('"', "%22")})
-        return self.done(200 <= status < 300)
+        return self.write("/api/delete", {"query": 'url:"%s"' % url.replace('"', "%22")})
 
 
 def scope(vault):

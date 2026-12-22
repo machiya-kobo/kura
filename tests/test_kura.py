@@ -2912,6 +2912,7 @@ class StoringNogon(kura.BaseHTTPRequestHandler):
     head = True                     # False: HEAD answers 405
     document_status = 0             # answer this status to /api/document (0: as usual)
     add_status = 0                  # answer this status to /api/add and keep nothing (0: as usual)
+    works = ()                      # the addresses whose add works all the same
 
     def log_message(self, *args):
         pass
@@ -2927,7 +2928,7 @@ class StoringNogon(kura.BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         StoringNogon.calls.append(("POST", self.path))
         if self.path == "/api/add":
-            if StoringNogon.add_status:
+            if StoringNogon.add_status and body["url"] not in StoringNogon.works:
                 return self.answer(StoringNogon.add_status, b"{}")
             StoringNogon.docs[body["url"]] = body
         elif self.path == "/api/delete":
@@ -3486,6 +3487,31 @@ class PushTest(unittest.TestCase):
             self.p.h.begin()
             self.assertEqual(self.p.withdraw(set()), (0, False))
             self.assertEqual(len(self.asked()), 5)
+
+    def test_the_first_run_of_a_new_document_shape_with_a_nogon_that_cannot_write(self):
+        """Every note waits, and Kura has just started: it checks every document first. The checks answer 200, which says
+        nothing about the adds."""
+        import push
+        self.addCleanup(setattr, StoringNogon, "works", ())
+        notes, urls = self.many()
+        for status, works, adds, pushed in ((503, (), 5, 0), (500, (), 5, 0), (503, urls[2:3], 12, 1), (503, urls[4:5], 12, 1)):
+            with self.subTest(status, works=works), contextlib.redirect_stdout(io.StringIO()):
+                StoringNogon.add_status = 0
+                p = self.reconciling()
+                p.db.execute("DELETE FROM hister_docs")
+                p.db.commit()
+                with mock.patch.object(push, "DOC_V", push.DOC_V - 1):          # the Kura before it sent them
+                    self.assertEqual(p.run([(kura.state.vault, notes, "h")], [])["pushed"], 12)
+                p.reconciled = None                                             # a restart
+                StoringNogon.calls, StoringNogon.add_status, StoringNogon.works = [], status, works
+                r = p.run([(kura.state.vault, notes, "h")], [])
+                self.assertEqual(StoringNogon.calls, [("HEAD", "/api/document")] * 12 + [("POST", "/api/add")] * adds)
+                self.assertEqual((r["pushed"], r["failed"], r["complete"], p.pending), (pushed, 0, False, True))
+                self.assertTrue(p.status()["error"].startswith("HTTP %d" % status))
+                self.assertEqual((len(StoringNogon.docs), p.status()["refused"]), (12, 0))    # Nogon keeps the old ones
+                StoringNogon.add_status = 0
+                r = p.run([(kura.state.vault, notes, "h")], [])
+                self.assertEqual((r["pushed"], r["complete"]), (12 - pushed, True))
 
     def test_one_good_answer_and_failing_notes_hold_up_nothing(self):
         notes, urls = self.many()
