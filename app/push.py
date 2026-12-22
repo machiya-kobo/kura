@@ -45,6 +45,7 @@ import urllib.request
 import api
 import search
 from vaultkit import nogonauth
+from vaultkit.regions import visible
 
 RECONCILE_EVERY = 24 * 3600        # seconds between checks that Nogon still holds what Kura sent
 RECONCILE_LIMIT = 300              # seconds a check may take before it stops (the next run starts over)
@@ -55,7 +56,7 @@ RETRY_ROW = re.compile(r"^refused: ((hister|nogon) unreachable|HTTP (401|403|408
 LABEL = "vault"
 LEFT = "/left/"                     # the key of an old address still to delete, after the vault's own prefix
 LEFT_STATUS = "delete failed"
-DOC_V = 2                           # the document's shape; 2 = the vault_* metadata keys
+DOC_V = 3                           # the document's shape; 2 = the vault_* metadata keys; 3 = no %% comments %%
 SCHEMA = """CREATE TABLE IF NOT EXISTS hister_docs (
     rel TEXT PRIMARY KEY, url TEXT, sha TEXT, pushed TEXT, status TEXT)"""
 
@@ -181,7 +182,7 @@ class Push:
                                 (rel, url, sha, datetime.datetime.now().isoformat(timespec="seconds"), status))
 
     def doc(self, vault, note, url):
-        body = search.FRONT_RE.sub("", note.text, count=1).strip()
+        body = visible(search.FRONT_RE.sub("", note.text, count=1)).strip()
         subdir = getattr(vault, "subdir", self.subdir) if getattr(vault, "prefix", "") else self.subdir
         meta = {"source": "vault", "tags": note.tags,
                 "vault_path": "%s/%s" % (subdir, note.rel) if subdir else note.rel,

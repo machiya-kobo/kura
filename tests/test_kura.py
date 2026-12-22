@@ -159,6 +159,14 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(neg, ['"teapot"'])
         self.assertEqual((tags, folders), (["topic"], ["Notes"]))
 
+    def test_an_obsidian_comment_is_not_searchable_text(self):
+        text = "---\ntitle: T\n---\nTea %%a private aside%% here.\n\n%%\nmany\nlines\n%%\n```\n%% in code %%\n```\n"
+        words = search.plain(text)
+        for hidden in ("aside", "many", "lines"):
+            self.assertNotIn(hidden, words)
+        for shown in ("Tea", "here.", "%% in code %%"):
+            self.assertIn(shown, words)
+
     def test_quotes_cannot_break_out(self):
         self.assertEqual(search.fts_term('a"b'), '"a""b"')
         self.assertIsNone(search.fts_term('""'))
@@ -3213,6 +3221,12 @@ class PushTest(unittest.TestCase):
         FakeNogon.calls = []
         r = self.p.run_once(kura.state.vault, self.notes)
         self.assertEqual((r["pushed"], FakeNogon.calls), (0, []))
+
+    def test_an_obsidian_comment_is_not_sent(self):
+        from vaultkit.notes import Note
+        doc = self.p.doc(kura.state.vault, Note("T.md", {}, "---\ntitle: T\n---\nTea %%an aside%% here.\n"), "https://kura.test/n/T")
+        self.assertEqual(doc["text"], "Tea here.")
+        self.assertIn("Tea here.", doc["html"])
 
     def test_new_doc_version_resends_every_note_once(self):
         import push

@@ -20,6 +20,7 @@ import threading
 import time
 
 from vaultkit import FRONT_RE
+from vaultkit.regions import visible
 
 HIT_OPEN, HIT_CLOSE = "\x02", "\x03"
 WEIGHTS = (0.0, 0.0, 10.0, 4.0, 1.0)     # vault, rel (unindexed), title, tags, body
@@ -43,8 +44,9 @@ def unix(day):
 
 
 def plain(text):
-    """A note's searchable text: no frontmatter, comments, markup; wikilinks and links become their labels."""
-    body = FRONT_RE.sub("", text, count=1)
+    """A note's searchable text: no frontmatter, comments (Obsidian's or HTML's), markup; wikilinks and links become their
+    labels."""
+    body = visible(FRONT_RE.sub("", text, count=1))
     body = re.sub(r"<!--.*?-->", " ", body, flags=re.S)
     body = re.sub(r"!\[\[[^\]]*\]\]", " ", body)                                   # embeds
     body = re.sub(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]",
