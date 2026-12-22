@@ -11,7 +11,7 @@ show the running version.
 - **Security: while sign-in is down, the Tailscale fallback is for a browser only.** A request that carries a token or an app's sign-in gets a 503.
 - Code shows as it is written: a `[[link]]`, an embed or an image in a code block or a code span stays text, and isn't a link or a backlink.
 - An odd note no longer slows Kura down: indexing takes time in proportion to a note's length, and a page that would take too much work says "This note is too large to render."
-- One note or delete that Nogon keeps failing, with a 5xx or by not answering in time, no longer holds up the others. It is tried again at every sync, and `push.complete` is false until it works. The push stops at the second timeout in a row, and still when Nogon can't be reached, asks for a pause (429) or refuses every call.
+- One note or delete that Nogon keeps failing, with a 5xx or by not answering in time, no longer holds up the others. It is tried again at every sync, and `push.complete` is false until it works. The push stops at the second timeout in a row, or when its first five calls all fail, and still when Nogon can't be reached, asks for a pause (429) or refuses every call.
 - `push.error` is the first failure of the last run. Before, a later success cleared it.
 - A repository address that redirects no longer works with a token: set the address it redirects to. The log names the failure.
 - vaultkit 0.43.1 → 0.44.0.

@@ -3443,6 +3443,75 @@ class PushTest(unittest.TestCase):
             r = self.p.run_once(kura.state.vault, self.notes)
         self.assertEqual((r["pushed"], r["deleted"], r["complete"], self.p.rows()[note.rel]["url"]), (1, 1, True, new))
 
+    def many(self, n=12):
+        """n notes, all waiting, and their addresses."""
+        from vaultkit.notes import Note
+        notes = [Note("Many/%02d.md" % i, {}, "Note %d.\n" % i) for i in range(n)]
+        self.addCleanup(setattr, FakeNogon, "failing", {})
+        self.addCleanup(setattr, FakeNogon, "add_status", 0)
+        self.addCleanup(setattr, FakeNogon, "stuck", {})
+        return notes, [kura.api.note_url("https://kura.test", x) for x in notes]
+
+    def test_a_nogon_that_fails_every_call_gets_five(self):
+        notes, urls = self.many()
+        for status in (500, 503):
+            with self.subTest(status), contextlib.redirect_stdout(io.StringIO()):
+                FakeNogon.add_status = status
+                for _ in range(2):                                              # at every sync, not five in all
+                    r = self.p.run_once(kura.state.vault, notes)
+                    self.assertEqual(self.asked(), [("add", u) for u in urls[:5]])
+                    self.assertEqual((r["pushed"], r["failed"], r["complete"], self.p.rows()), (0, 0, False, {}))
+        with contextlib.redirect_stdout(io.StringIO()):                         # it counts over a whole run, not each part of it
+            self.p.reconciled = time.time()
+            FakeNogon.stuck = {u: 500 for u in ("https://kura.test/v/team/n/%d" % i for i in range(3))}
+            for i, u in enumerate(FakeNogon.stuck):
+                self.p.save_row("/v/team/%d.md" % i, u, "x", "ok")
+            self.p.run([(kura.state.vault, notes, "h")], [])
+            self.assertEqual([kind for kind, _ in self.asked()], ["delete"] * 3 + ["add"] * 2)
+            for i in range(3):
+                self.p.save_row("/v/team/%d.md" % i, None, None, None)
+            FakeNogon.add_status = 0
+            self.assertEqual(self.p.run_once(kura.state.vault, notes)["pushed"], len(notes))      # and it heals
+
+    def test_a_nogon_that_fails_every_delete_gets_five(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.moved()
+            gone = ["https://kura.test/n/Gone %d" % i for i in range(9)]
+            for i, url in enumerate(gone):
+                self.p.save_row("Gone %d.md" % i, url, "x", "ok")
+                self.p.save_row("/v/team/%d.md" % i, url, "x", "ok")
+            FakeNogon.stuck = {u: 500 for u in gone}
+            self.assertFalse(self.p.run_once(kura.state.vault, self.notes)["complete"])
+            self.assertEqual(len(self.asked()), 5)
+            self.p.h.begin()
+            self.assertEqual(self.p.withdraw(set()), (0, False))
+            self.assertEqual(len(self.asked()), 5)
+
+    def test_one_good_answer_and_failing_notes_hold_up_nothing(self):
+        notes, urls = self.many()
+        for good in (0, 4):                                                     # the first call, or the last one that can
+            with self.subTest(good), contextlib.redirect_stdout(io.StringIO()):
+                for n in notes:
+                    self.p.save_row(n.rel, None, None, None)
+                FakeNogon.failing = {u: 500 for i, u in enumerate(urls) if i not in (good, 11)}
+                r = self.p.run_once(kura.state.vault, notes)
+                self.assertEqual(self.asked(), [("add", u) for u in urls])
+                self.assertEqual((r["pushed"], r["complete"]), (2, False))
+        with contextlib.redirect_stdout(io.StringIO()):                         # a refusal of the note's own is an answer too
+            for n in notes:
+                self.p.save_row(n.rel, None, None, None)
+            FakeNogon.failing = dict({u: 500 for u in urls[:11]}, **{urls[0]: 400})
+            self.assertEqual(self.p.run_once(kura.state.vault, notes)["pushed"], 1)
+            self.assertEqual(len(self.asked()), 12)
+
+    def test_timeouts_among_the_failures_count(self):
+        self.impatient()
+        notes, urls = self.many()
+        FakeNogon.add_status, FakeNogon.slow = 500, {urls[1]: "answer", urls[3]: "answer"}
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.p.run_once(kura.state.vault, notes)
+        self.assertEqual(len(self.asked()), 5)
+
     def test_a_nogon_that_refuses_every_call_or_asks_for_a_pause_is_left_alone(self):
         self.addCleanup(setattr, FakeNogon, "delete_status", 0)
         self.addCleanup(setattr, FakeNogon, "add_status", 0)
