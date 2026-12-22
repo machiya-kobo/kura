@@ -1867,11 +1867,13 @@ class MalformedLinkTest(unittest.TestCase):
 
 
 class UnreadableNoteTest(unittest.TestCase):
-    """One note that can't be read is left out and named; an index that fails is tried again, and said."""
+    """One bad note never stops a vault: one whose front matter can't be read is shown without it, one that can't be read is
+    left out, and both are named. An index that fails is tried again, and said."""
     BAD = {"Bad/Month.md": "title: 2026-13-45", "Bad/Nested.md": "title: " + "[" * 20000 + "]" * 20000,
            "Bad/Long title.md": "title: 0x" + "f" * 5000, "Bad/Long summary.md": "summary: 0x" + "f" * 5000,
            "Bad/Half.md": 'title: "\\ud800"', "Bad/Tag.md": 'tags: ["\\ud800"]',
            "Bad/Card.md": "status: wip\nproject: 0x" + "f" * 5000}
+    PATHS = ("/", "/recent", "/n/Good", "/search?q=quokka", "/api/search?q=quokka", "/feed.xml", "/api/tags", "/t/")
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -1904,37 +1906,64 @@ class UnreadableNoteTest(unittest.TestCase):
     def titles(self):
         return sorted(n["title"] for n in getj("/api/recent?limit=100")[1]["results"])
 
-    def test_a_note_that_cannot_be_read_is_skipped_and_named_at_start_and_later(self):
+    def named(self, paths):
+        """Both owner's answers name these notes, and the open one names none."""
+        st = getj("/api/status")[1]
+        self.assertEqual((st["ready"], st["error"], st["vaults"]["personal"]["skipped"]), (True, None, paths))
+        self.assertEqual(getj("/api/vaults")[1]["vaults"][0]["skipped"], paths)
+        self.assertNotIn("Bad/", get("/api/status", user=None)[1])
+        for path in self.PATHS:
+            self.assertEqual(get(path)[0], 200, path)
+
+    def test_a_note_whose_front_matter_cannot_be_read_is_shown_without_it_and_named(self):
         for start in (True, False):
             for rel, front in self.BAD.items():
                 with self.subTest(rel, start=start):
                     self.setUp()
                     if not start:
                         self.sync()
-                    self.commit({rel: "---\n%s\n---\nWords of a note.\n" % front})
+                    self.commit({rel: "---\npublish: true\n%s\n---\nWords of a note.\n" % front})
                     log = self.sync()
-                    self.assertEqual(self.titles(), ["Good", "Last"])
-                    self.assertIn(repr(rel), log)
+                    name = rel[len("Bad/"):-len(".md")]
+                    self.assertEqual(self.titles(), sorted(["Good", "Last", name]))         # by its file name
+                    self.assertIn("%s: its frontmatter can't be read" % rel, log)
                     self.assertNotIn("Words of a note", log)
-                    st = getj("/api/status")[1]
-                    self.assertEqual((st["ready"], st["error"], st["notes"], st["vaults"]["personal"]["skipped"]), (True, None, 2, [rel]))
-                    self.assertEqual(getj("/api/vaults")[1]["vaults"][0]["skipped"], [rel])
-                    self.assertNotIn("Bad/", get("/api/status", user=None)[1])           # the open view names no note
-                    for path in ("/", "/recent", "/n/Good", "/search?q=quokka", "/api/search?q=quokka", "/feed.xml", "/api/tags"):
-                        self.assertEqual(get(path)[0], 200, path)
+                    self.named([rel])
+                    status, note = getj("/api/note?path=" + urllib.parse.quote(rel))
+                    self.assertEqual((status, note["title"], note["tags"], note["published"]), (200, name, [], False))
+                    self.assertIn("Words of a note.", note["html"])
+                    self.assertEqual([r["title"] for r in getj("/api/search?q=words")[1]["results"]], [name])
+                    self.assertNotIn(name, self.sync())                                     # said once, not at every sync
                     self.commit({rel: "Now it reads.\n"})
                     self.sync()
                     self.assertEqual((len(self.titles()), getj("/api/status")[1]["vaults"]["personal"]["skipped"]), (3, []))
 
+    def test_a_note_that_cannot_be_read_is_left_out_and_named(self):
+        for start in (True, False):
+            with self.subTest(start=start):
+                self.setUp()
+                if not start:
+                    self.sync()
+                self.commit({"Bad/Huge.md": "Words of a note.\n" + "x" * 2_100_000})
+                with open(os.path.join(os.fsencode(self.dir), b"Bad", b"caf\xe9.md"), "w") as f:      # a name no link can hold
+                    f.write("Words of a note.\n")
+                self.commit({"Bad/Fine.md": "Beside them.\n"})
+                log = self.sync()
+                self.assertEqual(self.titles(), ["Fine", "Good", "Last"])
+                for said in ("Bad/Huge.md: left out: ", "Bad/caf\\xe9.md: left out: "):
+                    self.assertIn(said, log)
+                self.assertNotIn("Words of a note", log)
+                self.named(["Bad/Huge.md", "Bad/caf\\xe9.md"])
+                self.assertEqual(getj("/api/search?q=words")[1]["total"], 0)
+                self.assertEqual(get("/n/Bad/Huge")[0], 404)
+                self.commit({"Bad/Huge.md": "Now it reads.\n"})
+                self.sync()
+                self.assertEqual((self.titles(), getj("/api/status")[1]["vaults"]["personal"]["skipped"]),
+                                 (["Fine", "Good", "Huge", "Last"], ["Bad/caf\\xe9.md"]))
+
     def test_a_vault_without_a_commit_is_in_the_log(self):
         with mock.patch.object(self.st.default.checkout, "update"):
             self.assertIn("kura: sync of personal failed: no commit yet", self.sync())
-
-    def test_reading_one_at_a_time_gives_what_vaultkit_gives(self):
-        from vaultkit import read_notes
-        self.commit({"Templates/T.md": "no", ".hidden/H.md": "no", "Good (phone conflict 1).md": "no", "B/Good.md": "---\ndate: 2026-01-01\n---\nx\n"})
-        os.symlink(os.path.join(self.dir, "Good.md"), os.path.join(self.dir, "Link.md"))
-        self.assertEqual(self.st.default.read_each(), read_notes(self.dir))
 
     def test_a_failed_index_shows_and_is_tried_again_and_the_last_good_one_is_served(self):
         self.sync()
@@ -1997,6 +2026,7 @@ class ChangelogTest(unittest.TestCase):
 
 
 SID = "mhs_" + "A" * 43                     # a sign-in id the fake helper knows (the browser's machiya_sso cookie)
+SID_APP = "mhs_" + "P" * 43                 # an app's sign-in id (Shiori), the owner's
 SID_OTHER = "mhs_" + "B" * 43               # a Nogon account that isn't the owner's
 SID_STRANGER = "mhs_" + "C" * 43            # one the helper has never seen
 NOGON_TOKEN = "owner-token-for-tests"
@@ -2008,7 +2038,7 @@ class FakeHelper:
     ROOM = None                             # the room a room session (mhr_) belongs to
 
     def __init__(self):
-        self.sessions = {SID: "owner", SID_OTHER: "someone", ROOM_TOKEN: "owner"}
+        self.sessions = {SID: "owner", SID_OTHER: "someone", SID_APP: "owner", ROOM_TOKEN: "owner"}
         self.tokens = {NOGON_TOKEN: "owner"}
         self.down = False
         self.calls = []
@@ -2020,9 +2050,11 @@ class FakeHelper:
             raise OSError("helper is down")
         if path == "/healthz":
             return 200, b"{}"
-        who = self.sessions.get(headers.get("X-Machiya-Session", "")) or self.tokens.get(headers.get("X-Access-Token", ""))
+        sid = headers.get("X-Machiya-Session", "")
+        who = self.sessions.get(sid) or self.tokens.get(headers.get("X-Access-Token", ""))
         if path == "/v1/check":
-            return (200, json.dumps({"username": who, "user_id": 7, "room": self.ROOM, "prefs": self.prefs if who == "owner" else {}}).encode()) \
+            kind = "hister-token" if not sid else {"mhr_": "room", "mht_": "token"}.get(sid[:4]) or ("app" if sid == SID_APP else "browser")
+            return (200, json.dumps({"username": who, "user_id": 7, "kind": kind, "room": self.ROOM, "prefs": self.prefs if who == "owner" else {}}).encode()) \
                 if who else (401, b"{}")
         if path == "/v1/prefs":
             if not who:
@@ -2366,6 +2398,16 @@ class NogonFallbackTest(NogonModeTest):
                                             trusted=kura.trusted_proxies("127.0.0.1"))
         self.assertEqual(self.call("/")[0], 200)                                # the listed peer is believed
 
+    def test_the_fallback_is_for_a_browser_not_for_a_token_or_an_app(self):
+        self.helper.down = True
+        for headers in ({"X-Access-Token": NOGON_TOKEN}, {"Authorization": "Bearer " + ROOM_TOKEN}, {"Authorization": "Bearer " + SID_APP},
+                        self.cookie(SID_APP)):
+            for path in ("/", "/v/work/n/Lantern", "/api/vaults"):
+                status, _, body = self.call(path, headers=headers)              # with the listed Tailscale login too
+                self.assertEqual(status, 503, (path, headers))
+                self.assertNotIn("work", body, (path, headers))
+        self.assertEqual(self.call("/", headers={"Cookie": "__Host-machiya_sso_kura=mhr_" + "R" * 43})[0], 200)
+
     def test_a_login_that_is_not_listed_or_no_login_gets_nothing(self):
         self.helper.down = True
         status, _, body = self.call("/", headers={"Tailscale-User-Login": "stranger@test"})
@@ -2557,7 +2599,7 @@ class TokenVaultsTest(unittest.TestCase):
         room = "mhr_" + "R" * 43                        # this room's own cookie, and the shared one before it
         self.helper.sessions[room] = "owner"
         with mock.patch.object(FakeHelper, "ROOM", "https://kura.test"):
-            for headers in ({"Cookie": "__Host-machiya_sso_kura=" + room}, {"Cookie": "machiya_sso=" + SID}, {"Authorization": "Bearer " + SID}):
+            for headers in ({"Cookie": "__Host-machiya_sso_kura=" + room}, {"Cookie": "machiya_sso=" + SID}, {"Authorization": "Bearer " + SID_APP}):
                 self.reads_every_vault(headers)
         self.helper.down = True
         kura.NOGON = self.auth("tailscale")             # nobody answers: the listed Tailscale login

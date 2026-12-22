@@ -43,7 +43,7 @@ identity file.
 - With the helper or Nogon unreachable, every page and call is a 503 (`KURA_AUTH_FALLBACK=none`, the default). With
   `KURA_AUTH_FALLBACK=tailscale`, a Tailscale login listed in `KURA_USERS` gets in instead, with a banner saying sign-in is
   unavailable. That works only while nobody answers: a signed-out visitor still goes to the sign-in, and a login that
-  isn't listed gets 403.
+  isn't listed gets 403. It's for a browser: a request that carries a token or an app's sign-in gets the 503.
 - Each app keeps a host-only cookie of its own, from a one-time code the helper hands over. (The shared cookie is on
   its way out.)
 - A caller that isn't a browser sends a room token (`Authorization: Bearer mht_…`, minted on the helper, good only for

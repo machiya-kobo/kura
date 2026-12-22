@@ -828,7 +828,7 @@ class Handler(BaseHTTPRequestHandler):
         if owner:       # a private vault shows only its error here (/api/vaults, owner-gated, has the head and the count)
             out["vaults"] = {x.name: {"error": err(x.error, "sync failed")} if x.private else
                              {"head": x.head, "synced_at": x.synced_at, "notes": state.index.counts.get(x.name, 0),
-                              "error": err(x.error, "sync failed"), "skipped": x.skipped} for x in seen}
+                              "error": err(x.error, "sync failed"), "skipped": sorted(x.skipped)} for x in seen}
         else:           # no vault names for anyone not signed in, just a count
             out["vault_count"] = len(seen)
         out["push"], out["auth"] = push, AUTH
@@ -1066,7 +1066,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, {"vaults": [
                 {"name": x.name, "title": x.title, "default": x.default, "private": x.private, "obsidian": x.obsidian,
                  "notes": counts.get(x.name, 0), "head": x.head, "synced_at": x.synced_at, "error": x.error,
-                 "skipped": x.skipped}
+                 "skipped": sorted(x.skipped)}
                 for x in self.sites]})
         if path == "/api/offline":      # the service worker's pins: notes with offline: true, fetched ahead (never private)
             return self.send_json(200, {"urls": [g.prefix + "/n/" + quote(n.slug) for g in self.sites
