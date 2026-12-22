@@ -322,6 +322,15 @@ class NoteApiTest(unittest.TestCase):
         self.assertEqual([n["path"] for n in d["notes"]], ["MOC/Crafts.md", "Projects/Lantern.md"])
         self.assertEqual(d["missing"], ["Nope.md"])
 
+    def test_a_banner_is_a_row_of_its_own_over_the_columns(self):
+        """0.21.2: kura.js puts the install hint and the offline line first in <main>, which is a grid of columns from 761px. As
+        one more cell it took the folders' column and pushed the results below the screen, on a phone on its side (the
+        hint) and on any wide window (the offline line)."""
+        css = source("static", "kura.css")
+        self.assertIn(".kgrid > .banner { grid-column: 1 / -1; }", css)
+        wide = css.split("@media (min-width: 1100px) {", 1)[1].split("\n}", 1)[0]     # fixed height: the columns get what is left
+        self.assertIn(".kgrid:has(> .banner) { grid-template-rows: auto minmax(0, 1fr); }", wide)
+
     def test_search_and_recent_are_result_cards_and_the_browser_stays_rows(self):
         # Shiori's result cards where a note is read on its own; dense rows in the three-column browser (Home, folders, tags)
         for path in ("/recent", "/search?q=tea", "/search?q=zebrafish&vaults=all"):

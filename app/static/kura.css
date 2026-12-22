@@ -76,6 +76,7 @@ dialog.mermaid-full::backdrop { background: rgb(0 0 0 / .6); }
 
 /* ---- the reader: folders | notes | preview (pages.columns) ------------------------------------------------- */
 .kgrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 20px; }
+.kgrid > .banner { grid-column: 1 / -1; }          /* a row of its own over the columns, not a cell among them */
 .kpreview, .kside .kfn small { display: none; }
 .kside { order: 0; } .klist { order: 1; } .kpreview { order: 2; }
 .kgrid:not(.khome) .kside { display: none; }          /* phones: the tree only on the home page */
@@ -147,6 +148,7 @@ ul.kns li + li .kn { border-top: 1px solid var(--line); border-radius: 0; }
   body.room-kura:has(.kgrid) .foot { margin-top: 0; padding: 8px 0; }
   .kgrid, .kgrid:not(.khome) { grid-template-columns: 230px minmax(300px, 380px) minmax(0, 1fr);
     height: calc(100dvh - var(--hdr-h, 57px) - var(--sp-3) - 35px - var(--sat)); gap: 0; }   /* header (one row), its margin, the footer (34.4px; 35 so it never overshoots) */
+  .kgrid:has(> .banner) { grid-template-rows: auto minmax(0, 1fr); }
   .kside, .klist, .kpreview { position: static; max-height: none; height: 100%; overflow-y: auto; overscroll-behavior: contain; }
   .kside { padding: 0 10px 20px 0; }
   .klist { padding: 0 18px 20px; border-right: 1px solid var(--line); }
