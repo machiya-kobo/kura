@@ -331,6 +331,15 @@ class NoteApiTest(unittest.TestCase):
         wide = css.split("@media (min-width: 1100px) {", 1)[1].split("\n}", 1)[0]     # fixed height: the columns get what is left
         self.assertIn(".kgrid:has(> .banner) { grid-template-rows: auto minmax(0, 1fr); }", wide)
 
+    def test_the_preview_names_its_tab(self):
+        """0.21.3: kura.js gives the tab the note's own title, the one its page has."""
+        for path in ("Projects/Lantern", "MOC/Crafts"):
+            title = re.search(r"<title>(.*?)</title>", get("/n/" + path)[1])[1]
+            self.assertIn('<div class="kphead" data-title="%s">' % title, get("/preview/" + path)[1])
+        title = re.search(r"<title>(.*?)</title>", get("/v/work/n/Lantern")[1])[1]
+        self.assertEqual(title, "Lantern · Work Notes - Kura")
+        self.assertIn('data-title="%s"' % title, get("/v/work/preview/Lantern")[1])
+
     def test_a_date_in_a_table_is_kept_whole(self):
         """0.21.3: in a .kdate, which kura.css doesn't wrap; only in a table, never inside a tag, and not in the API's HTML."""
         def span(d):

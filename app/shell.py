@@ -221,19 +221,22 @@ def footer(site):
     return house.footer(ROOM, st, [(url, "RSS")] if url else [])
 
 
-def page(ctx, site, what, body, current="", head=""):
-    """body holds the header and <main>; the footer and the tab bar are added here. `what`: the page's own name
-    ("" on a vault's home); the title adds the vault (another vault than the default) and the room."""
-    site = site or default_site()
+def title(site, what):
+    """A page's <title>: its own name ("" on a vault's home), the vault (another than the default) and the room."""
     vault = site.title if site and not site.default else ""
-    title = house.title(ROOM, " · ".join(x for x in (what, vault) if x))
+    return house.title(ROOM, " · ".join(x for x in (what, vault) if x))
+
+
+def page(ctx, site, what, body, current="", head=""):
+    """body holds the header and <main>; the footer and the tab bar are added here. `what`: the page's own name."""
+    site = site or default_site()
     meta = nogonauth.signin_meta("/signout") if SIGNIN else ""
     if getattr(ctx, "banner", False):               # sign-in is down and the Tailscale fallback let this request in
         start = body.find("<main")
         end = body.find(">", start) + 1 if start >= 0 else 0
         if end:                                     # right after the first <main …> tag
             body = body[:end] + nogonauth.banner_html() + body[end:]
-    return house.page(ctx, ROOM, title, body + footer(site), tabs(site), current, links=rooms(), head=head + meta + feed_link(site),
+    return house.page(ctx, ROOM, title(site, what), body + footer(site), tabs(site), current, links=rooms(), head=head + meta + feed_link(site),
                       prefs_url=getattr(view, "prefs_url", ""), who=getattr(view, "who", ""),
                       stylesheets=[static_url("kura.css")], scripts=[static_url("kura.js")], icons=ICON)
 

@@ -250,14 +250,14 @@ def obsidian_attr(g):
 
 
 def preview(g, n):
-    """The right-hand pane's content (also served alone at /preview/<slug> for kura.js)."""
+    """The right-hand pane's content (also served alone at /preview/<slug> for kura.js, which gives the tab data-title)."""
     if n is None:
         return '<div class="empty kempty"><h2>No Note Selected</h2><p>Pick a note in the list to preview it here.</p></div>'
     heading, meta, body, linked = note_parts(g, n)
-    return ('<div class="kphead"><p class="crumbs">%s</p><a class="kopen" href="%s/n/%s" title="Open the full note">'
+    return ('<div class="kphead" data-title="%s"><p class="crumbs">%s</p><a class="kopen" href="%s/n/%s" title="Open the full note">'
             'Open %s</a></div><article class="note is-note" data-path="%s"%s><header class="nhead">%s<p class="nmeta">%s</p>'
             '</header><div class="nbody">%s</div></article>%s'
-            % (crumbs(g, n.rel), g.prefix, quote(n.slug), ICON["open"], e(n.rel), obsidian_attr(g), heading, meta, body,
+            % (e(shell.title(g, n.title)), crumbs(g, n.rel), g.prefix, quote(n.slug), ICON["open"], e(n.rel), obsidian_attr(g), heading, meta, body,
                linked))
 
 
