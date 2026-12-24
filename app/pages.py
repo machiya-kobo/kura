@@ -10,6 +10,7 @@ stays in the garden UI. Modern pages only; Templates/ is left out.
 Pages: /  (search, folders, recently changed) · /f/<folder> · /n/<path> · /recent · /search?q= · /t/<tag> · /a/<image>
 """
 import os
+import re
 from urllib.parse import quote
 
 import api
@@ -196,9 +197,23 @@ def tag(ctx, g, t, sel=""):
                    lambda n: (note_row(g, x, n) for x in listed), listed, sel)
 
 
+TABLE = re.compile(r"<table\b.*?</table>", re.S)
+TAG_OR_DATE = re.compile(r"<[^>]*>|(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)")
+
+
+def whole_dates(body):
+    """Each ISO date in a table in a .kdate, which kura.css keeps on one line: a narrow column broke it after a hyphen
+    ("2026-11-" over "27"). The rest of the cell wraps as before. Tags are skipped, so an address with a date in it
+    stays as it is. For the reader's pages only: the API's HTML doesn't come through here."""
+    def mark(m):
+        return m[0] if m[0].startswith("<") else '<span class="kdate">%s</span>' % m[0]
+    return TABLE.sub(lambda t: TAG_OR_DATE.sub(mark, t[0]), body)
+
+
 def note_parts(g, n):
     """(heading, meta, body, linked-from) of a note: shared by the full page and the preview pane."""
     body = api.render(g, n, "kura", remote_images="click").lstrip()     # a page: an image from another site waits for a click
+    body = whole_dates(body)
     if body.startswith("<h1") and "</h1>" in body:
         cut = body.index("</h1>") + 5
         heading, body = body[:cut], body[cut:]

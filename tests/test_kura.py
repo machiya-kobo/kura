@@ -331,6 +331,22 @@ class NoteApiTest(unittest.TestCase):
         wide = css.split("@media (min-width: 1100px) {", 1)[1].split("\n}", 1)[0]     # fixed height: the columns get what is left
         self.assertIn(".kgrid:has(> .banner) { grid-template-rows: auto minmax(0, 1fr); }", wide)
 
+    def test_a_date_in_a_table_is_kept_whole(self):
+        """0.21.3: in a .kdate, which kura.css doesn't wrap; only in a table, never inside a tag, and not in the API's HTML."""
+        def span(d):
+            return '<span class="kdate">%s</span>' % d
+        for body, want in (
+                ("<p>2026-11-27</p>", "<p>2026-11-27</p>"),
+                ("<table><tr><td>2026-11-27 and 2026-11-28</td></tr></table><p>2026-11-29</p>",
+                 "<table><tr><td>%s and %s</td></tr></table><p>2026-11-29</p>" % (span("2026-11-27"), span("2026-11-28"))),
+                ('<table><tr><td><a href="/n/Logs/2026-11-24" title="2026-11-24">2026-11-24</a></td></tr></table>',
+                 '<table><tr><td><a href="/n/Logs/2026-11-24" title="2026-11-24">%s</a></td></tr></table>' % span("2026-11-24")),
+                ("<table><tr><td>12026-11-27, 2026-11-271, 2026-1-2</td></tr></table>",
+                 "<table><tr><td>12026-11-27, 2026-11-271, 2026-1-2</td></tr></table>")):
+            self.assertEqual(pages.whole_dates(body), want)
+        self.assertIn(".nbody .kdate { white-space: nowrap; }", source("static", "kura.css"))
+        self.assertNotIn("whole_dates", source("api.py"))
+
     def test_tags_have_room_for_a_finger(self):
         css = source("static", "kura.css")
         touch = css.split("@media (max-width: 760px), (pointer: coarse) {", 1)[1].split("\n}", 1)[0]

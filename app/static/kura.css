@@ -125,6 +125,7 @@ ul.kns li + li .kn { border-top: 1px solid var(--line); border-radius: 0; }
 .kopen:hover { text-decoration: none; filter: brightness(1.08); }
 .kopen svg { width: 14px; height: 14px; }
 .kempty { margin-top: 30vh; }
+.nbody .kdate { white-space: nowrap; }          /* an ISO date in a table (pages.whole_dates) */
 .kpreview .nhead h1 { font-size: var(--fs-xxl); margin: 4px 0; }
 .kpreview.loading { opacity: .5; transition: opacity .15s .1s; }
 @media (prefers-reduced-motion: reduce) { .kpreview.loading { transition: none; } }
