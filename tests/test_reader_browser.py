@@ -410,10 +410,25 @@ class Steps(InBrowser):
         a = self.others(first)[0]
         self.row(page, a)
         self.shows(page, a)
-        menu = page.locator("details[data-menu]").first              # the shared script closes these on popstate
-        menu.evaluate("d => { d.open = true; }")
+        menus = page.locator("details.vaults, details.tabsheet")    # the shared script closes these on popstate
+        self.assertEqual(menus.count(), 2)
+        menus.evaluate_all("l => l.forEach((d) => { d.open = true; })")
         page.go_back()
         self.shows(page, first)
+        self.assertEqual(menus.evaluate_all("l => l.map((d) => d.open)"), [False, False])
+
+    def test_escape_in_the_vault_menu_keeps_the_place_on_the_keyboard(self):
+        page = self.open("/f/Notes")
+        menu = page.locator("details.vaults")
+        menu.locator("summary").focus()
+        page.keyboard.press("Enter")
+        menu.locator("a").first.focus()
+        page.keyboard.press("Escape")
+        self.assertFalse(menu.evaluate("d => d.open"))
+        self.assertTrue(menu.locator("summary").evaluate("s => s === document.activeElement"))
+        menu.locator("summary").click()                              # and a click outside closes it, as before
+        self.assertTrue(menu.evaluate("d => d.open"))
+        page.locator(".klist").click(position={"x": 5, "y": 5})
         self.assertFalse(menu.evaluate("d => d.open"))
 
     def test_a_note_tapped_while_back_is_loading(self):

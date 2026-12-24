@@ -10,6 +10,9 @@ Reading with the preview open. Nothing to set.
 
 - **Back goes through the notes you opened in the preview.** Each note is a step now, from the list or from a link in another note, and Back and Forward bring it back where you had scrolled to, with its row marked and its name on the tab. Before, Back left the list altogether. On a phone and a tablet nothing changes: a note opens as its own page there.
 - **A date in a table stays on one line.** In a narrow column, "2026-11-27" broke after a hyphen. The text around it still wraps, and a table that needs more room scrolls sideways as before.
+- **Escape in a menu keeps your place on the keyboard.** It goes back to the button that opened the menu (Rooms, the vaults, on every page). Before, the next Tab started at the top of the page. Back closes the vault menu, too.
+- vaultkit 0.44.3 → 0.44.4. After the update, an open page shows "New Version · Reload" once.
+- The base image is pinned to its current digest.
 
 ## 0.21.2
 

@@ -77,14 +77,6 @@ if (ios && !standalone && !stored("app.hint", false)) {
   $("button", el).addEventListener("click", () => { store("app.hint", true); el.remove(); });
 }
 
-// -- the vault menu (a <details>) closes on Escape or a click outside --------------------------------
-document.addEventListener("click", (ev) => {
-  for (const d of document.querySelectorAll("details.vaults[open]")) if (!d.contains(ev.target)) d.open = false;
-});
-document.addEventListener("keydown", (ev) => {
-  if (ev.key === "Escape") for (const d of document.querySelectorAll("details.vaults[open]")) d.open = false;
-});
-
 // Mermaid diagrams in notes (Obsidian's ```mermaid blocks, which python-markdown renders as
 // <pre><code class="language-mermaid">). The vendored library (static/mermaid.min.js, ~5.5 MB, MIT) is fetched only
 // on a page that has a diagram, and cached for a year (bump MERMAID_V with the file). Colours follow the page theme

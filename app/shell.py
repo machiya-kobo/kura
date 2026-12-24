@@ -165,7 +165,7 @@ def vault_switch(site):
     Vault tab instead (kura.css hides the chip up to 760px)."""
     if len(sites()) < 2:
         return ""
-    return ('<details class="vaults"><summary class="chip link%s" title="Vaults" aria-label="Vaults: %s">%s</summary>'
+    return ('<details class="vaults" data-menu><summary class="chip link%s" title="Vaults" aria-label="Vaults: %s">%s</summary>'
             '<nav class="menu" aria-label="Vaults">%s</nav></details>'
             % (" private" if site.private else "", e(site.title), e(site.title), vault_rows(site)))
 

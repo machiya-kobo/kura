@@ -659,7 +659,7 @@ class ShellTest(unittest.TestCase):
             self.assertIn('<summary title="Vault" aria-label="Vault: %s">' % current, sheet, path)
             self.assertRegex(sheet, r'<b>%s<small>\d+' % re.escape(current), path)
             self.assertIn(other, sheet, path)
-            self.assertIn('<details class="vaults">', body, path)                 # the chip is still there for wide screens
+            self.assertIn('<details class="vaults" data-menu>', body, path)                 # the chip is still there for wide screens
         css = get("/static/kura.css")[1]
         self.assertRegex(css, r"@media \(max-width: 760px\) \{ header\.top \.vaults \{ display: none; \} \}")
         self.assertNotIn("tabsheet", fetch("/offline")[2])                       # precached: no vault in it
@@ -1325,7 +1325,7 @@ class VaultsTest(unittest.TestCase):
 
     def test_header_switch(self):
         _, _, body = fetch("/")
-        self.assertIn('<details class="vaults"><summary class="chip link" ', body)
+        self.assertIn('<details class="vaults" data-menu><summary class="chip link" ', body)
         self.assertIn('<a href="/v/work/">Work Notes<small>2 · private</small></a>', body)
         _, _, body = fetch("/v/work/")
         self.assertIn('<summary class="chip link private"', body)
