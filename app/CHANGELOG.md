@@ -4,6 +4,13 @@ Kura follows [Semantic Versioning](https://semver.org). Before 1.0, a new featur
 changed API field bumps the minor number; a fix or a wording change bumps the patch. `/api/status` and Settings → About
 show the running version.
 
+## 0.21.3
+
+Reading with the preview open. Nothing to set.
+
+- **Back goes through the notes you opened in the preview.** Each note is a step now, from the list or from a link in another note, and Back and Forward bring it back where you had scrolled to, with its row marked and its name on the tab. Before, Back left the list altogether. On a phone and a tablet nothing changes: a note opens as its own page there.
+- **A date in a table stays on one line.** In a narrow column, "2026-11-27" broke after a hyphen. The text around it still wraps, and a table that needs more room scrolls sideways as before.
+
 ## 0.21.2
 
 Small fixes on a phone. Nothing to set.
